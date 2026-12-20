@@ -2,7 +2,7 @@
 
 import jsonschema
 
-from utils.contract import SPEC, _resolve
+from utils.contract import SPEC, _resolve, describe_response
 
 # Схема единого формата ошибки (BR-11) прямо из контракта.
 # "components" нужен, чтобы внутри схемы работали ссылки "$ref".
@@ -10,15 +10,6 @@ ERROR_SCHEMA = {
     **_resolve({"$ref": "#/components/schemas/ErrorResponse"}),
     "components": SPEC["components"],
 }
-
-
-def _describe(response):
-    """Метод, URL, статус и тело ответа: всё, что нужно для разбора падения."""
-    request = response.request
-    return (
-        f"{request.method} {request.url} -> {response.status_code}\n"
-        f"Body: {response.text}"
-    )
 
 
 def assert_error(response, status, code, fields=None):
@@ -31,7 +22,7 @@ def assert_error(response, status, code, fields=None):
 
     При любом провале в сообщении есть метод, URL, статус и тело ответа.
     """
-    where = _describe(response)
+    where = describe_response(response)
 
     assert response.status_code == status, (
         f"Expected status {status}.\n{where}"

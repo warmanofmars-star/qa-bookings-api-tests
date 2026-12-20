@@ -3,7 +3,7 @@ import requests
 from pymongo import MongoClient
 
 from api.auth_api import AuthApi
-from api.bookings_api import BookingsApi
+from api.bookings_api import BookingsApi, CreatedIds
 from config import BASE_URL, USER, OTHER_USER, ADMIN, MONGO_URL
 from data.builders import booking_payload
 from db.bookings_db import BookingsDb
@@ -35,18 +35,20 @@ def other_user_token(auth_api):
 def admin_token(auth_api):
     return get_token(auth_api,ADMIN)
 
+# Клиенты user / mark / admin сами регистрируют созданные брони
+# в bookings_to_delete — уборка после теста без ручного append.
 @pytest.fixture
-def user_bookings_api(base_url,user_token):
-    return BookingsApi(base_url,user_token)
+def user_bookings_api(base_url,user_token,bookings_to_delete):
+    return BookingsApi(base_url,user_token,created_ids=bookings_to_delete)
 
 @pytest.fixture
-def other_user_bookings_api(base_url,other_user_token):
+def other_user_bookings_api(base_url,other_user_token,bookings_to_delete):
     """Клиент бронирований от имени второго пользователя (mark)."""
-    return BookingsApi(base_url,other_user_token)
+    return BookingsApi(base_url,other_user_token,created_ids=bookings_to_delete)
 
 @pytest.fixture
-def admin_bookings_api(base_url,admin_token):
-    return BookingsApi(base_url,admin_token)
+def admin_bookings_api(base_url,admin_token,bookings_to_delete):
+    return BookingsApi(base_url,admin_token,created_ids=bookings_to_delete)
 
 @pytest.fixture
 def anonymous_bookings_api(base_url):
@@ -54,24 +56,34 @@ def anonymous_bookings_api(base_url):
     return BookingsApi(base_url)
 
 @pytest.fixture
-def bookings_to_delete(admin_bookings_api):
-    ids =[]
+def cleanup_bookings_api(base_url, admin_token):
+    """Клиент admin для уборки: без проверки контракта.
+
+    Teardown проверяет только 204 — возможный дефект контракта DELETE
+    не должен превращать весь набор в ошибки teardown. Реестра нет:
+    уборка сама ничего не создаёт.
+    """
+    return BookingsApi(base_url, admin_token, check_contract=False)
+
+@pytest.fixture
+def bookings_to_delete(cleanup_bookings_api):
+    """Реестр созданных броней; после теста все они удаляются от имени admin."""
+    ids = CreatedIds()
     yield ids
     not_deleted=[]
     for booking_id in ids:
-        response = admin_bookings_api.delete(booking_id)
+        response = cleanup_bookings_api.delete(booking_id)
         if response.status_code !=204:
             not_deleted.append(f"{booking_id}: {response.status_code} {response.text}")
     assert not not_deleted, f"Cleanup failed: {not_deleted}"
 
 
 @pytest.fixture
-def new_booking(user_bookings_api, bookings_to_delete):
+def new_booking(user_bookings_api):
+    """Бронь anna; уборку обеспечивает реестр клиента."""
     response = user_bookings_api.create(booking_payload())
     assert response.status_code == 201, response.text
-    booking = response.json()
-    bookings_to_delete.append(booking["id"])
-    return booking
+    return response.json()
 
 
 @pytest.fixture
