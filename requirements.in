@@ -1,0 +1,9 @@
+# Прямые зависимости проекта (runtime: то, без чего не работают тесты).
+# Нижние границы — версии, на которых проект проверен; потолков нет.
+# Точные версии и хэши фиксирует lock-файл requirements.txt:
+#   pip-compile --generate-hashes requirements.in
+requests>=2.34.2
+pytest>=9.2.0
+jsonschema>=4.26.0
+PyYAML>=6.0.4
+pymongo>=4.20.3

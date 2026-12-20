@@ -24,9 +24,7 @@ def assert_error(response, status, code, fields=None):
     """
     where = describe_response(response)
 
-    assert response.status_code == status, (
-        f"Expected status {status}.\n{where}"
-    )
+    assert response.status_code == status, f"Expected status {status}.\n{where}"
 
     try:
         body = response.json()
@@ -41,14 +39,9 @@ def assert_error(response, status, code, fields=None):
         ) from None
 
     error = body["error"]
-    assert error["code"] == code, (
-        f"Expected error.code {code!r}, got {error['code']!r}.\n{where}"
-    )
+    assert error["code"] == code, f"Expected error.code {code!r}, got {error['code']!r}.\n{where}"
 
     if fields:
         actual = [detail["field"] for detail in error["details"]]
         missing = [field for field in fields if field not in actual]
-        assert not missing, (
-            f"Fields {missing} are not in error.details "
-            f"(got {actual}).\n{where}"
-        )
+        assert not missing, f"Fields {missing} are not in error.details (got {actual}).\n{where}"

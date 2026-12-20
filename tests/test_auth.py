@@ -17,10 +17,7 @@ def test_admin_login_success(auth_api):
 
 def test_admin_login_with_wrong_password(auth_api):
 
-    credentials = {
-        "email": ADMIN["email"],
-        "password": "WrongPassword!"
-    }
+    credentials = {"email": ADMIN["email"], "password": "WrongPassword!"}
 
     response = auth_api.login(credentials)
 
