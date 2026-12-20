@@ -1,6 +1,6 @@
-from config import ADMIN, USER
+import pytest
 
-BASE_URL = "http://localhost:8080"
+from config import ADMIN, USER
 
 
 def test_admin_login_success(auth_api):
@@ -29,6 +29,7 @@ def test_admin_login_with_wrong_password(auth_api):
     assert response.json()["error"]["message"] == "Email or password is incorrect"
 
 
+@pytest.mark.br("BR-11")
 def test_admin_login_without_password(auth_api):
 
     credentials = {

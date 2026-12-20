@@ -1,6 +1,9 @@
+import pytest
+
 from data.builders import booking_payload
 
 
+@pytest.mark.br("BR-05")
 def test_create_booking(user_bookings_api,bookings_to_delete):
     payload = booking_payload(nights=2)
     response = user_bookings_api.create(payload)
@@ -14,12 +17,14 @@ def test_create_booking(user_bookings_api,bookings_to_delete):
     assert booking["totalPrice"] == 2 * 80
 
 
+@pytest.mark.br("BR-05")
 def test_get_booking_by_id(user_bookings_api, new_booking):
     response = user_bookings_api.get(new_booking["id"])
 
     assert response.status_code == 200, response.text
     assert response.json() == new_booking
 
+@pytest.mark.br("BR-09")
 def test_user_cannot_delete_booking(user_bookings_api,new_booking):
     response = user_bookings_api.delete(new_booking["id"])
     assert response.status_code == 403, response.text

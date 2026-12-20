@@ -1,6 +1,9 @@
+import pytest
+
 from data.builders import booking_payload
 
 
+@pytest.mark.br("BR-05")
 def test_created_booking_is_saved_in_db(user_bookings_api, bookings_to_delete, bookings_db):
     payload = booking_payload(nights=2)
     response = user_bookings_api.create(payload)
