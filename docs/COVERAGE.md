@@ -4,7 +4,7 @@ Living map of what the automated suite checks against the requirements and what 
 Sources of truth: `REQUIREMENTS.md` (BR-01 … BR-11) and `contracts/openapi.yaml` (17 operations).
 The tests are black-box: expected behaviour comes from these two documents only, never from the server code.
 
-**Baseline (20.12.2026):** 18 tests. 3.0.0 stable → 18 passed. 3.1.0-rc → 11 passed / 7 failed = 3 regressions (#1, #2, #3).
+**Baseline (20.12.2026):** 18 tests. 3.0.0 stable → 18 passed. 3.1.0-rc → 10 passed / 8 failed = 4 regressions (#1, #2, #3, #6).
 
 **Legend:** ✅ covered · ⚠️ partially covered · ❌ not covered · **P1/P2/P3**: priority (risk × importance)
 
@@ -33,9 +33,9 @@ The tests are black-box: expected behaviour comes from these two documents only,
 | **BR-06** status transitions | ❌ | — | allowed: pending→confirmed, pending→cancelled, confirmed→cancelled → 200; forbidden: confirmed→pending, cancelled→any, same status → 409 `INVALID_STATUS_TRANSITION`; unknown value → 400 | **P1** |
 | **BR-07** cancelled is frozen | ❌ | — | PUT and PATCH on a cancelled booking → 409 `BOOKING_CANCELLED` | **P1** |
 | **BR-08** data access | ❌ | — | other user: GET / PUT / PATCH / status → 404; list returns only own bookings; admin sees and changes everyone's | **P1** |
-| **BR-09** physical delete | ⚠️ | user → 403; admin → 204 (only inside cleanup) | after delete: GET → 404, absent in MongoDB, not counted in statistics or reports | P2 |
+| **BR-09** physical delete | ⚠️ | user → 403; admin → 204 (only inside cleanup) | after delete: GET → 404, absent in MongoDB, not counted in statistics or reports. On 3.1.0-rc a soft delete was found manually (**#6**): the document stays in MongoDB with `deleted: true` | P2 |
 | **BR-10** statistics | ❌ | — | `scope` own / all; `total`, `byStatus`, `byCategory` change as expected; `totalRevenue` counts **confirmed only** | P2 |
-| **BR-11** unified errors | ⚠️ | `VALIDATION_ERROR` on login and booking create; one contract check (catches **#2**) | `ErrorResponse` for 401, 403, 404, 409 on every endpoint; best done as an automatic contract check inside the API client | **P1** |
+| **BR-11** unified errors | ⚠️ | `VALIDATION_ERROR` on login and booking create; `test_booking_length_boundaries` (400 via `assert_error`); one contract check (catches **#2**); automatic contract check of every response inside the API clients | `ErrorResponse` for 401, 403, 404, 409 on every endpoint;  | **P1** |
 
 ## 3. Other requirements
 
@@ -88,16 +88,17 @@ Booking `{id}` belongs to anna. One parametrized test can drive this whole table
 | Issue | Build | Rule | Caught by |
 |---|---|---|---|
 | [#1](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/1) `totalPrice` is a string in `GET /api/bookings/{id}` | 3.1.0-rc | BR-05, contract | `test_booking_by_id_matches_schema`, `test_get_booking_by_id` |
-| [#2](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/2) booking validation errors ignore `ErrorResponse` | 3.1.0-rc | BR-11 | `test_validation_error_contract`, `test_invalid_field_is_rejected` ×3 |
+| [#2](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/2) booking validation errors ignore `ErrorResponse` | 3.1.0-rc | BR-11 | `test_validation_error_contract`, `test_invalid_field_is_rejected` ×3, `test_booking_length_boundaries[31-400]` |
 | [#3](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/3) `checkOut == checkIn` accepted | 3.1.0-rc | BR-02 | `test_booking_length_boundaries[0-400]` |
+| [#6](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/6) DELETE keeps the document in MongoDB (soft delete) | 3.1.0-rc | BR-09 | found manually, no automated test yet |
 
 ## 7. Enablers (needed before the suite grows)
 
-| Enabler | Why |
-|---|---|
-| Collision-free test data | random room + random dates may overlap (BR-04 → 409) once there are hundreds of tests or a parallel run |
-| Error assertion helper | `KeyError: 'error'` hides the real body; one helper should check status, `ErrorResponse` and `code` and print the body on failure |
-| Contract check in the API client | every response is validated against `openapi.yaml` automatically |
-| Fixtures for mark and an anonymous client | needed by BR-08 and the access matrix |
-| `@pytest.mark.br("BR-xx")` markers | traceability: run or report by rule |
-| One source for the Booking schema | `schemas/booking.json` duplicates the OpenAPI schema |
+| Enabler | Why | Status       |
+|---|---|--------------|
+| Collision-free test data | random room + random dates may overlap (BR-04 → 409) once there are hundreds of tests or a parallel run | Done (PR #5) |
+| Error assertion helper | `KeyError: 'error'` hides the real body; one helper should check status, `ErrorResponse` and `code` and print the body on failure | Done (PR #5) |
+| Contract check in the API client | every response is validated against `openapi.yaml` automatically | Done (PR #7) |
+| Fixtures for mark and an anonymous client | needed by BR-08 and the access matrix | Done (PR #5) |
+| `@pytest.mark.br("BR-xx")` markers | traceability: run or report by rule | Done (PR #5) |
+| One source for the Booking schema | `schemas/booking.json` duplicated the OpenAPI schema; removed, tests use `components.schemas.Booking` | Done (PR #7) |
