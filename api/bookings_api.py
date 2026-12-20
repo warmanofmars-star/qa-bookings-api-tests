@@ -2,9 +2,10 @@ import requests
 
 
 class BookingsApi:
-    def __init__(self, base_url, token):
+    def __init__(self, base_url, token=None):
+        """token=None — анонимный клиент: заголовок Authorization не отправляется."""
         self.base_url = base_url
-        self.headers = {"Authorization": f"Bearer {token}"}
+        self.headers = {"Authorization": f"Bearer {token}"} if token else {}
 
     def create(self, payload):
         url = f"{self.base_url}/api/bookings"

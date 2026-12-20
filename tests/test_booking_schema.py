@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import jsonschema
+import pytest
 
 from data.builders import booking_payload
 
@@ -17,6 +18,7 @@ def assert_schema(data, file_name):
         format_checker=jsonschema.FormatChecker()
     )
 
+@pytest.mark.br("BR-05")
 def test_created_booking_matches_schema(
         user_bookings_api, bookings_to_delete):
     response = user_bookings_api.create(booking_payload())
@@ -25,6 +27,7 @@ def test_created_booking_matches_schema(
     assert_schema(response.json(), "booking.json")
 
 
+@pytest.mark.br("BR-05")
 def test_booking_by_id_matches_schema(user_bookings_api, new_booking):
     response = user_bookings_api.get(new_booking["id"])
     assert response.status_code == 200, response.text

@@ -4,7 +4,7 @@ from pymongo import MongoClient
 
 from api.auth_api import AuthApi
 from api.bookings_api import BookingsApi
-from config import BASE_URL, USER, ADMIN, MONGO_URL
+from config import BASE_URL, USER, OTHER_USER, ADMIN, MONGO_URL
 from data.builders import booking_payload
 from db.bookings_db import BookingsDb
 
@@ -27,6 +27,11 @@ def user_token(auth_api):
     return get_token(auth_api,USER)
 
 @pytest.fixture
+def other_user_token(auth_api):
+    """Токен второго пользователя (mark): для проверок чужих броней, BR-08."""
+    return get_token(auth_api,OTHER_USER)
+
+@pytest.fixture
 def admin_token(auth_api):
     return get_token(auth_api,ADMIN)
 
@@ -35,8 +40,18 @@ def user_bookings_api(base_url,user_token):
     return BookingsApi(base_url,user_token)
 
 @pytest.fixture
+def other_user_bookings_api(base_url,other_user_token):
+    """Клиент бронирований от имени второго пользователя (mark)."""
+    return BookingsApi(base_url,other_user_token)
+
+@pytest.fixture
 def admin_bookings_api(base_url,admin_token):
     return BookingsApi(base_url,admin_token)
+
+@pytest.fixture
+def anonymous_bookings_api(base_url):
+    """Клиент без токена: заголовок Authorization не отправляется."""
+    return BookingsApi(base_url)
 
 @pytest.fixture
 def bookings_to_delete(admin_bookings_api):
@@ -79,7 +94,7 @@ def db_name(base_url):
     return database
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def mongo_client():
     """Одно подключение к MongoDB на весь запуск тестов."""
     client = MongoClient(MONGO_URL, serverSelectionTimeoutMS=5000)
