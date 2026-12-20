@@ -2,7 +2,7 @@
 
 Учебный проект автоматизации API для стенда **QA Bookings v3**.
 
-Сейчас здесь только список библиотек. Сам проект мы напишем на уроке: файл за файлом, тест за тестом.
+Проект создан на уроке и дальше развивается самостоятельно. Покрытие требований, найденные дефекты и план — в `docs/COVERAGE.md`.
 
 ## Перед началом
 
@@ -36,3 +36,52 @@ PyCharm: File → Open → эта папка; интерпретатор про�
 |---|---|---|
 | Windows PowerShell | `$env:BASE_URL="http://localhost:8082"` | `Remove-Item Env:BASE_URL` |
 | macOS | `export BASE_URL=http://localhost:8082` | `unset BASE_URL` |
+
+## Разработка
+
+Инструменты качества кода: **ruff** (линтер и форматирование, настройки в `pyproject.toml`), **pre-commit** (проверки перед коммитом и push), **pip-tools** (lock-файлы зависимостей).
+
+### Установка (один раз, окружение включено)
+
+```
+python -m pip install -r requirements-dev.txt
+pre-commit install --hook-type pre-commit --hook-type pre-push
+```
+
+`requirements-dev.txt` включает и библиотеки тестов, и инструменты. Хуки ставятся в `.git/hooks` и дальше работают сами, без включённого окружения: из PowerShell, Git Bash и Git в PyCharm.
+
+### Что проверяется
+
+| Когда | Что |
+|---|---|
+| `git commit` | ruff (с автоисправлением), ruff format, лишние пробелы, перевод строки в конце файла, окончания строк LF, синтаксис YAML, маркеры конфликтов слияния, большие файлы |
+| `git push` | все тесты: `python -m pytest -q` на стенде по умолчанию (3.0.0, порт 8080); `BASE_URL` из терминала не учитывается |
+| GitHub Actions | хуки стадии commit и `pytest --collect-only` (тесты импортируются и собираются; стенда там нет) |
+
+Если хук что-то исправил (ruff, пробелы), коммит останавливается: проверьте изменения, `git add` и повторите коммит.
+
+Проверить всё вручную: `pre-commit run --all-files` (только стадия commit) и `pre-commit run --hook-stage pre-push --all-files` (тесты).
+
+### Хук перед push и стенд
+
+Перед прогоном хук проверяет, что стенд отвечает (API и MongoDB). Если стенд не запущен, push останавливается с подсказкой: `docker compose up -d` в папке `C:\qa\qa-bookings-advanced`. Упавшие тесты тоже останавливают push.
+
+Осознанно запушить без тестов (например, правку только документации): `git push --no-verify`.
+
+### Зависимости и lock-файлы
+
+| Файл | Что в нём |
+|---|---|
+| `requirements.in` | прямые зависимости тестов, без жёстких версий (только нижние границы) |
+| `requirements-dev.in` | инструменты разработчика; общие пакеты — тех же версий, что в `requirements.txt` |
+| `requirements.txt`, `requirements-dev.txt` | lock-файлы: точные версии всех пакетов и хэши. Руками не правим |
+
+Добавить зависимость или обновить версии — правим `.in` и пересобираем оба lock-файла (сначала runtime, потом dev):
+
+```
+pip-compile --allow-unsafe --generate-hashes --strip-extras requirements.in
+pip-compile --allow-unsafe --generate-hashes --strip-extras requirements-dev.in
+python -m pip install -r requirements-dev.txt
+```
+
+Обновить всё до свежих версий: те же команды с `--upgrade`. Точная команда сборки записана в шапке каждого lock-файла.

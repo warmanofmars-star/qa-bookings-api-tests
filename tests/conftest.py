@@ -4,56 +4,66 @@ from pymongo import MongoClient
 
 from api.auth_api import AuthApi
 from api.bookings_api import BookingsApi, CreatedIds
-from config import BASE_URL, USER, OTHER_USER, ADMIN, MONGO_URL
+from config import ADMIN, BASE_URL, MONGO_URL, OTHER_USER, USER
 from data.builders import booking_payload
 from db.bookings_db import BookingsDb
 
 
-def get_token(auth_api,credentials):
+def get_token(auth_api, credentials):
     response = auth_api.login(credentials)
-    assert response.status_code ==200
+    assert response.status_code == 200
     return response.json()["accessToken"]
+
 
 @pytest.fixture
 def base_url():
     return BASE_URL
 
+
 @pytest.fixture
 def auth_api(base_url):
     return AuthApi(base_url)
 
+
 @pytest.fixture
 def user_token(auth_api):
-    return get_token(auth_api,USER)
+    return get_token(auth_api, USER)
+
 
 @pytest.fixture
 def other_user_token(auth_api):
     """Токен второго пользователя (mark): для проверок чужих броней, BR-08."""
-    return get_token(auth_api,OTHER_USER)
+    return get_token(auth_api, OTHER_USER)
+
 
 @pytest.fixture
 def admin_token(auth_api):
-    return get_token(auth_api,ADMIN)
+    return get_token(auth_api, ADMIN)
+
 
 # Клиенты user / mark / admin сами регистрируют созданные брони
 # в bookings_to_delete — уборка после теста без ручного append.
 @pytest.fixture
-def user_bookings_api(base_url,user_token,bookings_to_delete):
-    return BookingsApi(base_url,user_token,created_ids=bookings_to_delete)
+def user_bookings_api(base_url, user_token, bookings_to_delete):
+    return BookingsApi(base_url, user_token, created_ids=bookings_to_delete)
+
 
 @pytest.fixture
-def other_user_bookings_api(base_url,other_user_token,bookings_to_delete):
+def other_user_bookings_api(base_url, other_user_token, bookings_to_delete):
     """Клиент бронирований от имени второго пользователя (mark)."""
-    return BookingsApi(base_url,other_user_token,created_ids=bookings_to_delete)
+    return BookingsApi(base_url, other_user_token, created_ids=bookings_to_delete)
+
 
 @pytest.fixture
-def admin_bookings_api(base_url,admin_token,bookings_to_delete):
-    return BookingsApi(base_url,admin_token,created_ids=bookings_to_delete)
+def admin_bookings_api(base_url, admin_token, bookings_to_delete):
+    return BookingsApi(base_url, admin_token, created_ids=bookings_to_delete)
+
 
 @pytest.fixture
 def anonymous_bookings_api(base_url):
     """Клиент без токена: заголовок Authorization не отправляется."""
     return BookingsApi(base_url)
+
 
 @pytest.fixture
 def cleanup_bookings_api(base_url, admin_token):
@@ -65,15 +75,16 @@ def cleanup_bookings_api(base_url, admin_token):
     """
     return BookingsApi(base_url, admin_token, check_contract=False)
 
+
 @pytest.fixture
 def bookings_to_delete(cleanup_bookings_api):
     """Реестр созданных броней; после теста все они удаляются от имени admin."""
     ids = CreatedIds()
     yield ids
-    not_deleted=[]
+    not_deleted = []
     for booking_id in ids:
         response = cleanup_bookings_api.delete(booking_id)
-        if response.status_code !=204:
+        if response.status_code != 204:
             not_deleted.append(f"{booking_id}: {response.status_code} {response.text}")
     assert not not_deleted, f"Cleanup failed: {not_deleted}"
 
@@ -94,12 +105,10 @@ def db_name(base_url):
         response = requests.get(url, timeout=10)
     except requests.RequestException as error:
         raise RuntimeError(
-            f"Cannot get database name: {url} is unavailable "
-            f"({type(error).__name__})"
+            f"Cannot get database name: {url} is unavailable ({type(error).__name__})"
         ) from None
     assert response.status_code == 200, (
-        f"Cannot get database name: {url} -> "
-        f"{response.status_code} {response.text}"
+        f"Cannot get database name: {url} -> {response.status_code} {response.text}"
     )
     database = response.json().get("database")
     assert database, f"Cannot get database name: no 'database' in {url}"

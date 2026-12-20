@@ -13,9 +13,7 @@ from utils.assertions import assert_error
         pytest.param("guests", 3, marks=pytest.mark.br("BR-03")),
     ],
 )
-def test_invalid_field_is_rejected(
-        user_bookings_api, field, value
-):
+def test_invalid_field_is_rejected(user_bookings_api, field, value):
     payload = booking_payload()
     payload[field] = value
     response = user_bookings_api.create(payload)
@@ -28,9 +26,7 @@ def test_invalid_field_is_rejected(
     "nights, expected_status",
     [(0, 400), (1, 201), (30, 201), (31, 400)],
 )
-def test_booking_length_boundaries(
-        user_bookings_api, nights, expected_status
-):
+def test_booking_length_boundaries(user_bookings_api, nights, expected_status):
     payload = booking_payload(nights=nights)
     response = user_bookings_api.create(payload)
     if expected_status == 400:

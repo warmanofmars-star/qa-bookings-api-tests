@@ -5,9 +5,7 @@ from pathlib import Path
 import jsonschema
 import yaml
 
-SPEC_FILE = (
-        Path(__file__).resolve().parent.parent / "contracts" / "openapi.yaml"
-)
+SPEC_FILE = Path(__file__).resolve().parent.parent / "contracts" / "openapi.yaml"
 SPEC = yaml.safe_load(SPEC_FILE.read_text(encoding="utf-8"))
 
 
@@ -24,10 +22,7 @@ def _resolve(item):
 def describe_response(response):
     """Метод, полный URL, статус и тело ответа: всё, что нужно для разбора падения."""
     request = response.request
-    return (
-        f"{request.method} {request.url} -> {response.status_code}\n"
-        f"Body: {response.text}"
-    )
+    return f"{request.method} {request.url} -> {response.status_code}\nBody: {response.text}"
 
 
 def _documented_responses(path, method):
@@ -35,9 +30,7 @@ def _documented_responses(path, method):
     try:
         return SPEC["paths"][path][method.lower()]["responses"]
     except KeyError:
-        raise KeyError(
-            f"Operation {method.upper()} {path} is not in openapi.yaml"
-        ) from None
+        raise KeyError(f"Operation {method.upper()} {path} is not in openapi.yaml") from None
 
 
 def assert_matches_openapi(response, path, method):
@@ -84,9 +77,7 @@ def assert_matches_openapi(response, path, method):
     try:
         body = response.json()
     except ValueError:
-        raise AssertionError(
-            f"Contract {operation}: body is not valid JSON.\n{where}"
-        ) from None
+        raise AssertionError(f"Contract {operation}: body is not valid JSON.\n{where}") from None
 
     # "components" нужен, чтобы внутри схемы работали ссылки "$ref".
     schema = {
