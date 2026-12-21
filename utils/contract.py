@@ -97,3 +97,51 @@ def assert_matches_openapi(response, path, method):
             f"Contract {operation}: body does not match schema "
             f"at {location}: {error.message}\n{where}"
         ) from None
+
+
+# --- Отложенная проверка контракта в API-клиентах -------------------------------------
+#
+# Принцип «сначала поведение, потом контракт»: клиент не прерывает тест на первом
+# нарушении схемы, а записывает его. Тогда тест сначала сообщает о нарушенном
+# бизнес-правиле (например, 200 вместо 404 по BR-08), а нарушения контракта хук
+# в conftest.py показывает после — отдельной секцией или как причину падения,
+# если все проверки теста прошли. Так один дефект контракта не маскирует другой дефект.
+
+_violations = None  # список нарушений текущего теста; None — сбор не идёт
+
+
+def start_collecting():
+    """Начинает сбор нарушений для нового теста (старые отбрасываются)."""
+    global _violations
+    _violations = []
+
+
+def stop_collecting():
+    """Завершает сбор и возвращает накопленные нарушения."""
+    global _violations
+    collected, _violations = _violations or [], None
+    return collected
+
+
+def take_violations():
+    """Забирает накопленные нарушения; сбор продолжается с пустого списка."""
+    global _violations
+    if _violations is None:
+        return []
+    collected, _violations = _violations, []
+    return collected
+
+
+def check_response(response, path, method):
+    """Проверка ответа клиентом: в тесте — отложенная, вне pytest — сразу.
+
+    Внутри теста нарушение записывается и не прерывает тест. Без активного
+    сбора (например, в отладочном скрипте) работает как assert_matches_openapi.
+    """
+    if _violations is None:
+        assert_matches_openapi(response, path, method)
+        return
+    try:
+        assert_matches_openapi(response, path, method)
+    except AssertionError as error:
+        _violations.append(str(error))

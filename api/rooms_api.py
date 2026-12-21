@@ -1,21 +1,24 @@
 import requests
 
-from utils.contract import assert_matches_openapi
+from utils.contract import check_response
 
 
 class RoomsApi:
     def __init__(self, base_url, check_contract=True):
         """Публичные эндпоинты номеров: токен не нужен.
 
-        check_contract=True — каждый ответ проверяется по openapi.yaml.
+        check_contract=True — каждый ответ проверяется по openapi.yaml (отложенно).
         """
         self.base_url = base_url
         self.check_contract = check_contract
 
     def _check(self, response, path, method):
-        """Проверка ответа по контракту; path — шаблон как в спецификации."""
+        """Проверка ответа по контракту; path — шаблон как в спецификации.
+
+        Нарушение не прерывает тест, а откладывается до его конца (check_response).
+        """
         if self.check_contract:
-            assert_matches_openapi(response, path, method)
+            check_response(response, path, method)
         return response
 
     def availability(self, **params):

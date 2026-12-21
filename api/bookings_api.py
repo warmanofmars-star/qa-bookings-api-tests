@@ -1,6 +1,6 @@
 import requests
 
-from utils.contract import assert_matches_openapi
+from utils.contract import check_response
 
 
 class CreatedIds:
@@ -14,6 +14,11 @@ class CreatedIds:
         if booking_id not in self._ids:
             self._ids.append(booking_id)
 
+    def discard(self, booking_id):
+        """Убирает id из реестра (бронь уже удалена); неизвестный id — без ошибки."""
+        if booking_id in self._ids:
+            self._ids.remove(booking_id)
+
     def __iter__(self):
         return iter(list(self._ids))
 
@@ -25,7 +30,7 @@ class BookingsApi:
     def __init__(self, base_url, token=None, check_contract=True, created_ids=None):
         """token=None — анонимный клиент: заголовок Authorization не отправляется.
 
-        check_contract=True — каждый ответ проверяется по openapi.yaml.
+        check_contract=True — каждый ответ проверяется по openapi.yaml (отложенно).
         created_ids — реестр CreatedIds: id каждой созданной брони (201)
         попадает туда ДО проверки контракта, чтобы уборка сработала
         даже при дефекте в теле ответа.
@@ -36,9 +41,12 @@ class BookingsApi:
         self.created_ids = created_ids
 
     def _check(self, response, path, method):
-        """Проверка ответа по контракту; path — шаблон как в спецификации."""
+        """Проверка ответа по контракту; path — шаблон как в спецификации.
+
+        Нарушение не прерывает тест, а откладывается до его конца (check_response).
+        """
         if self.check_contract:
-            assert_matches_openapi(response, path, method)
+            check_response(response, path, method)
         return response
 
     def _register_created(self, response):
@@ -60,8 +68,12 @@ class BookingsApi:
         return self._check(response, "/api/bookings", "post")
 
     def delete(self, booking_id):
+        """Удаление брони (BR-09). При 204 id уходит из реестра:
+        уборка не должна получать 404 на бронь, которую тест уже удалил."""
         url = f"{self.base_url}/api/bookings/{booking_id}"
         response = requests.delete(url, headers=self.headers, timeout=10)
+        if self.created_ids is not None and response.status_code == 204:
+            self.created_ids.discard(booking_id)
         return self._check(response, "/api/bookings/{id}", "delete")
 
     def get(self, booking_id):
