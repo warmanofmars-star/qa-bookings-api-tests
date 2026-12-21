@@ -68,3 +68,35 @@ class BookingsApi:
         url = f"{self.base_url}/api/bookings/{booking_id}"
         response = requests.get(url, headers=self.headers, timeout=10)
         return self._check(response, "/api/bookings/{id}", "get")
+
+    def list(self, **params):
+        """Поиск броней; params — query-параметры (status, page, limit, sort…)."""
+        url = f"{self.base_url}/api/bookings"
+        response = requests.get(url, params=params, headers=self.headers, timeout=10)
+        return self._check(response, "/api/bookings", "get")
+
+    def replace(self, booking_id, payload):
+        """Полная замена брони (PUT): payload — все обязательные поля."""
+        url = f"{self.base_url}/api/bookings/{booking_id}"
+        response = requests.put(url, json=payload, headers=self.headers, timeout=10)
+        return self._check(response, "/api/bookings/{id}", "put")
+
+    def update(self, booking_id, fields):
+        """Частичное изменение брони (PATCH): только переданные поля."""
+        url = f"{self.base_url}/api/bookings/{booking_id}"
+        response = requests.patch(url, json=fields, headers=self.headers, timeout=10)
+        return self._check(response, "/api/bookings/{id}", "patch")
+
+    def change_status(self, booking_id, status_or_body):
+        """Смена статуса (BR-06).
+
+        Строка "confirmed" отправляется как {"status": "confirmed"};
+        словарь отправляется как есть — для негативных тестов, например {}.
+        """
+        if isinstance(status_or_body, str):
+            body = {"status": status_or_body}
+        else:
+            body = status_or_body
+        url = f"{self.base_url}/api/bookings/{booking_id}/status"
+        response = requests.patch(url, json=body, headers=self.headers, timeout=10)
+        return self._check(response, "/api/bookings/{id}/status", "patch")
