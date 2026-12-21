@@ -5,9 +5,68 @@ from pymongo import MongoClient
 from api.auth_api import AuthApi
 from api.bookings_api import BookingsApi, CreatedIds
 from api.rooms_api import RoomsApi
+from api.statistics_api import StatisticsApi
 from config import ADMIN, BASE_URL, MONGO_URL, OTHER_USER, USER
 from data.builders import booking_payload
 from db.bookings_db import BookingsDb
+from utils import contract
+
+# Заведомо невалидный Bearer-токен: похож на JWT, но подпись не сходится.
+INVALID_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhdXRvdGVzdCJ9.invalid-signature"
+
+
+# --- Отложенная проверка контракта («сначала поведение, потом контракт») ---------------
+#
+# Клиенты записывают нарушения контракта в utils.contract, а не падают сразу.
+# Хуки ниже решают, что с ними делать: если проверки теста прошли — тест падает
+# с перечнем нарушений; если тест упал сам — его ошибка остаётся главной, а нарушения
+# идут в отчёт секцией «Contract violations». Так тест сначала говорит о нарушенном
+# правиле, и один дефект контракта не маскирует другой дефект (локализация).
+
+
+def _format_violations(violations):
+    """Перечень нарушений; в первой строке — суть первого (видна в -rf)."""
+    first_line = violations[0].splitlines()[0]
+    lines = [f"{len(violations)} contract violation(s); first: {first_line}"]
+    lines += [f"\n{number}. {text}" for number, text in enumerate(violations, 1)]
+    return "\n".join(lines)
+
+
+def _add_violations_section(item, when, violations):
+    if violations:
+        item.add_report_section(when, "Contract violations", _format_violations(violations))
+
+
+@pytest.hookimpl(hookwrapper=True, tryfirst=True)
+def pytest_runtest_setup(item):
+    # Новый тест — пустой коллектор: нарушения прошлых тестов не протекают.
+    contract.start_collecting()
+    outcome = yield
+    if outcome.excinfo is not None:
+        # Фикстура упала: её ошибка главная, нарушения — отдельной секцией.
+        _add_violations_section(item, "setup", contract.take_violations())
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_call(item):
+    outcome = yield
+    violations = contract.take_violations()
+    if not violations:
+        return
+    if outcome.excinfo is None:
+        # Все проверки теста прошли, но контракт нарушен: тест FAILED.
+        failure = pytest.fail.Exception(_format_violations(violations), pytrace=False)
+        outcome.force_exception(failure)
+    else:
+        # Тест упал на своей проверке: она главная, контракт — дополнительной секцией.
+        _add_violations_section(item, "call", violations)
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_teardown(item):
+    yield
+    # Сбор завершается при любом исходе; нарушения из teardown фикстур — секцией.
+    _add_violations_section(item, "teardown", contract.stop_collecting())
 
 
 def get_token(auth_api, credentials):
@@ -60,10 +119,54 @@ def admin_bookings_api(base_url, admin_token, bookings_to_delete):
     return BookingsApi(base_url, admin_token, created_ids=bookings_to_delete)
 
 
+# Анонимный клиент и клиент с невалидным токеном тоже пишут в реестр:
+# если из-за дефекта сервер всё же создаст бронь (201), уборка её удалит.
 @pytest.fixture
-def anonymous_bookings_api(base_url):
+def anonymous_bookings_api(base_url, bookings_to_delete):
     """Клиент без токена: заголовок Authorization не отправляется."""
-    return BookingsApi(base_url)
+    return BookingsApi(base_url, created_ids=bookings_to_delete)
+
+
+@pytest.fixture
+def invalid_token():
+    """Заведомо невалидный токен: ожидаемый ответ защищённых эндпоинтов — 401 (§8 Auth)."""
+    return INVALID_TOKEN
+
+
+@pytest.fixture
+def invalid_token_bookings_api(base_url, invalid_token, bookings_to_delete):
+    """Клиент бронирований с невалидным Bearer-токеном."""
+    return BookingsApi(base_url, invalid_token, created_ids=bookings_to_delete)
+
+
+@pytest.fixture
+def user_statistics_api(base_url, user_token):
+    """Статистика от имени anna (scope own)."""
+    return StatisticsApi(base_url, user_token)
+
+
+@pytest.fixture
+def other_user_statistics_api(base_url, other_user_token):
+    """Статистика от имени mark (scope own)."""
+    return StatisticsApi(base_url, other_user_token)
+
+
+@pytest.fixture
+def admin_statistics_api(base_url, admin_token):
+    """Статистика от имени admin (scope all)."""
+    return StatisticsApi(base_url, admin_token)
+
+
+@pytest.fixture
+def anonymous_statistics_api(base_url):
+    """Статистика без токена."""
+    return StatisticsApi(base_url)
+
+
+@pytest.fixture
+def invalid_token_statistics_api(base_url, invalid_token):
+    """Статистика с невалидным Bearer-токеном."""
+    return StatisticsApi(base_url, invalid_token)
 
 
 @pytest.fixture
