@@ -77,6 +77,17 @@ def cleanup_bookings_api(base_url, admin_token):
 
 
 @pytest.fixture
+def readback_api(base_url, admin_token):
+    """Клиент admin для проверочных чтений: видит все брони, без проверки контракта и реестра.
+
+    Контракт проверяется у операции под тестом; read-back GET лишь подтверждает
+    бизнес-правило. Контракт GET /api/bookings/{id} охраняют отдельные тесты,
+    поэтому один дефект GET не должен ронять тесты других правил.
+    """
+    return BookingsApi(base_url, admin_token, check_contract=False)
+
+
+@pytest.fixture
 def bookings_to_delete(cleanup_bookings_api):
     """Реестр созданных броней; после теста все они удаляются от имени admin."""
     ids = CreatedIds()
@@ -95,6 +106,37 @@ def new_booking(user_bookings_api):
     response = user_bookings_api.create(booking_payload())
     assert response.status_code == 201, response.text
     return response.json()
+
+
+@pytest.fixture
+def booking_in_status(user_bookings_api, admin_bookings_api):
+    """Фабрика: новая бронь anna в нужном статусе, только разрешёнными переходами (BR-06).
+
+    pending   — просто создать;
+    confirmed — admin: pending → confirmed;
+    cancelled — владелец (anna): pending → cancelled.
+    Подтверждение от имени user не используем: открытый вопрос Q2 в COVERAGE.md.
+    Возвращает бронь из последнего ответа; уборку обеспечивает реестр клиентов.
+    """
+    who_sets = {"confirmed": admin_bookings_api, "cancelled": user_bookings_api}
+
+    def make(status):
+        assert status in ("pending", *who_sets), f"Unknown status {status!r}"
+        response = user_bookings_api.create(booking_payload())
+        assert response.status_code == 201, response.text
+        booking = response.json()
+        if status == "pending":
+            return booking
+
+        response = who_sets[status].change_status(booking["id"], status)
+        assert response.status_code == 200, (
+            f"Cannot prepare a {status} booking: {response.status_code} {response.text}"
+        )
+        booking = response.json()
+        assert booking["status"] == status, response.text
+        return booking
+
+    return make
 
 
 @pytest.fixture

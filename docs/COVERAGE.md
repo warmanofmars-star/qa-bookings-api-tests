@@ -4,7 +4,7 @@ Living map of what the automated suite checks against the requirements and what 
 Sources of truth: `REQUIREMENTS.md` (BR-01 … BR-11) and `contracts/openapi.yaml` (17 operations).
 The tests are black-box: expected behaviour comes from these two documents only, never from the server code.
 
-**Baseline (20.12.2026):** 18 tests. 3.0.0 stable → 18 passed. 3.1.0-rc → 10 passed / 8 failed = 4 regressions (#1, #2, #3, #6).
+**Baseline (21.12.2026):** 33 tests. 3.0.0 stable → 33 passed. 3.1.0-rc → 25 passed / 8 failed = 4 regressions (#1, #2, #3, #6). All BR-06 / BR-07 tests pass on 3.1.0-rc.
 
 **Legend:** ✅ covered · ⚠️ partially covered · ❌ not covered · **P1/P2/P3**: priority (risk × importance)
 
@@ -30,8 +30,8 @@ The tests are black-box: expected behaviour comes from these two documents only,
 | **BR-03** capacity | ⚠️ | 3 guests in standard → 400 | `guests: 0`; upper bound per category: standard 2 ✅ / 3 ❌, deluxe 3 ✅ / 4 ❌, suite 4 ✅ / 5 ❌ | P2 |
 | **BR-04** no overlap | ❌ | — | same period → 409; partial overlap left and right; inner and outer period; touching `[checkIn, checkOut)` → 201 (both sides); overlap with a **cancelled** booking → 201; same dates in another room → 201; PUT/PATCH moving into an overlap → 409; PUT of a booking onto its own dates → 200 (excludes itself); availability endpoint hides the booked room | **P1** |
 | **BR-05** server price | ⚠️ | standard 2 nights = 160 | deluxe and suite prices; client-sent `totalPrice` / `nights` / `status` ignored; price recalculated after PATCH of dates or room; `totalPrice` type in every response (**#1**) | P1 |
-| **BR-06** status transitions | ❌ | — | allowed: pending→confirmed, pending→cancelled, confirmed→cancelled → 200; forbidden: confirmed→pending, cancelled→any, same status → 409 `INVALID_STATUS_TRANSITION`; unknown value → 400 | **P1** |
-| **BR-07** cancelled is frozen | ❌ | — | PUT and PATCH on a cancelled booking → 409 `BOOKING_CANCELLED` | **P1** |
+| **BR-06** status transitions | ✅ | `test_booking_status.py`: allowed pending→confirmed (admin), pending→cancelled and confirmed→cancelled (owner) → 200, new status in the response and in a later GET; all 6 forbidden transitions, same status included (admin) → 409 `INVALID_STATUS_TRANSITION`, status unchanged; `"archived"` and empty body → 400 `VALIDATION_ERROR` with `status` in `details` | user confirms own booking: blocked by open question 2; status change of someone else's booking → 404 is part of BR-08 | **P1** |
+| **BR-07** cancelled is frozen | ✅ | `test_booking_cancelled.py`: PUT (full body, same slot, new `notes`) and PATCH `notes` on a cancelled booking → 409 `BOOKING_CANCELLED`, GET shows the booking unchanged; control: PATCH `notes` on pending and confirmed → 200 | PATCH of other fields (dates, room, guests) on a cancelled booking | **P1** |
 | **BR-08** data access | ❌ | — | other user: GET / PUT / PATCH / status → 404; list returns only own bookings; admin sees and changes everyone's | **P1** |
 | **BR-09** physical delete | ⚠️ | user → 403; admin → 204 (only inside cleanup) | after delete: GET → 404, absent in MongoDB, not counted in statistics or reports. On 3.1.0-rc a soft delete was found manually (**#6**): the document stays in MongoDB with `deleted: true` | P2 |
 | **BR-10** statistics | ❌ | — | `scope` own / all; `total`, `byStatus`, `byCategory` change as expected; `totalRevenue` counts **confirmed only** | P2 |
@@ -83,7 +83,12 @@ Booking `{id}` belongs to anna. One parametrized test can drive this whole table
 2. **Can a user confirm their own booking** (`pending → confirmed`)? BR-06 does not restrict transitions by role; in a real hotel confirmation is usually an admin action.
 3. **Reports of another user / admin:** not stated explicitly. Assumed by analogy with BR-08: other user → 404, admin → 200.
 
-## 6. Known defects found by the suite
+## 6. Test design principles
+
+- Contract check on the operation under test; read-back GETs used only to verify a business rule skip it — the GET contract is owned by dedicated tests. One defect should fail as few tests as possible (defect localization).
+- Data isolation: every created booking is removed automatically through the cleanup registry, and every test gets its own non-overlapping slot (room + dates).
+
+## 7. Known defects found by the suite
 
 | Issue | Build | Rule | Caught by |
 |---|---|---|---|
@@ -92,7 +97,7 @@ Booking `{id}` belongs to anna. One parametrized test can drive this whole table
 | [#3](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/3) `checkOut == checkIn` accepted | 3.1.0-rc | BR-02 | `test_booking_length_boundaries[0-400]` |
 | [#6](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/6) DELETE keeps the document in MongoDB (soft delete) | 3.1.0-rc | BR-09 | found manually, no automated test yet |
 
-## 7. Enablers (needed before the suite grows)
+## 8. Enablers (needed before the suite grows)
 
 | Enabler | Why | Status       |
 |---|---|--------------|
