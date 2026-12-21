@@ -6,17 +6,12 @@
 
 import pytest
 
+from data.builders import replace_payload
 from utils.assertions import assert_error
 
 pytestmark = pytest.mark.br("BR-07")
 
 NEW_NOTES = "Changed by autotest"
-
-
-def replace_payload(booking, notes):
-    """Полное валидное тело PUT на тот же слот брони, с другим notes."""
-    fields = ("name", "email", "roomNumber", "checkIn", "checkOut", "guests")
-    return {**{field: booking[field] for field in fields}, "notes": notes}
 
 
 def get_booking(readback_api, booking_id):
@@ -34,7 +29,9 @@ def test_cancelled_booking_cannot_be_modified(
     before = get_booking(readback_api, booking["id"])
 
     if method == "put":
-        response = user_bookings_api.replace(booking["id"], replace_payload(before, NEW_NOTES))
+        response = user_bookings_api.replace(
+            booking["id"], replace_payload(before, notes=NEW_NOTES)
+        )
     else:
         response = user_bookings_api.update(booking["id"], {"notes": NEW_NOTES})
 

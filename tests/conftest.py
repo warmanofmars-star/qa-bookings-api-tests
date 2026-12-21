@@ -4,6 +4,7 @@ from pymongo import MongoClient
 
 from api.auth_api import AuthApi
 from api.bookings_api import BookingsApi, CreatedIds
+from api.rooms_api import RoomsApi
 from config import ADMIN, BASE_URL, MONGO_URL, OTHER_USER, USER
 from data.builders import booking_payload
 from db.bookings_db import BookingsDb
@@ -66,6 +67,12 @@ def anonymous_bookings_api(base_url):
 
 
 @pytest.fixture
+def rooms_api(base_url):
+    """Клиент публичных эндпоинтов номеров (без токена)."""
+    return RoomsApi(base_url)
+
+
+@pytest.fixture
 def cleanup_bookings_api(base_url, admin_token):
     """Клиент admin для уборки: без проверки контракта.
 
@@ -116,13 +123,14 @@ def booking_in_status(user_bookings_api, admin_bookings_api):
     confirmed — admin: pending → confirmed;
     cancelled — владелец (anna): pending → cancelled.
     Подтверждение от имени user не используем: открытый вопрос Q2 в COVERAGE.md.
+    payload — тело брони (например, в окне BR-04); по умолчанию — свободный слот.
     Возвращает бронь из последнего ответа; уборку обеспечивает реестр клиентов.
     """
     who_sets = {"confirmed": admin_bookings_api, "cancelled": user_bookings_api}
 
-    def make(status):
+    def make(status, payload=None):
         assert status in ("pending", *who_sets), f"Unknown status {status!r}"
-        response = user_bookings_api.create(booking_payload())
+        response = user_bookings_api.create(payload or booking_payload())
         assert response.status_code == 201, response.text
         booking = response.json()
         if status == "pending":
