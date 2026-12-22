@@ -98,6 +98,23 @@ sh ci/run.sh stable; sh ci/run.sh rc; sh ci/run.sh down
 
 Коды: `0` — успех, `1` — есть упавшие тесты, `2` — сбой инфраструктуры. Настройка job, вебхук и статусы — `docs/jenkins-setup.md`.
 
+## GitHub Actions (CI)
+
+`api-tests.yml` делает то же, что Jenkins: свой стенд из `compose.ci.yaml` на раннере GitHub, команды `ci/run.sh`. Образы стенда берутся из приватного пакета `ghcr.io` по digest (вход через `GITHUB_TOKEN`, только чтение). Две независимые job: **3.0.0 (gate)** и **3.1.0-rc**; падение одной не отменяет другую.
+
+| Проверка | Когда | Где | Что |
+|---|---|---|---|
+| хук pre-commit / pre-push | `git commit` / `git push` | ваш компьютер | ruff и проверки файлов; перед push — все тесты на рабочем стенде (см. «Разработка») |
+| `lint.yml` | pull request, push в `main` | GitHub, без стенда | хуки стадии commit, `pytest --collect-only`, selftests |
+| `api-tests.yml` | pull request, push в `main`, вручную (Actions → api-tests → Run workflow) | GitHub, свой стенд на раннере | тесты на 3.0.0 и 3.1.0-rc, JUnit XML, сводка |
+| Jenkins | push в ветку job (вебхук через ngrok), вручную | локальный Jenkins, свой стенд в Docker хоста | selftests, тесты на 3.0.0 и 3.1.0-rc, JUnit (`docs/jenkins-setup.md`) |
+
+- В PR ветка проверяется только событием `pull_request`: push в ветку не запускает workflow второй раз. Новый push в тот же PR отменяет его прошлый прогон; прогоны `main` не отменяются.
+- Результат job: зелёный — код `0`; красный — любой другой код. Причина в аннотации: «Упавшие тесты» (код `1`) или «Сбой инфраструктуры» (код `2`: образ не скачан, стенд не поднялся, нет отчёта).
+- Сводка (вкладка прогона → Summary): passed / failed / xfailed и список упавших тестов. Нет отчёта — так и написано, без «0 упавших».
+- JUnit XML — артефакт `junit-stable` / `junit-rc`, хранится 7 дней, загружается и при упавших тестах.
+- Новая версия стенда: загрузить образ в `ghcr.io` и обновить digest в `api-tests.yml` — `docs/github-actions.md`.
+
 ## Разработка
 
 Инструменты качества кода: **ruff** (линтер и форматирование, настройки в `pyproject.toml`), **pre-commit** (проверки перед коммитом и push), **pip-tools** (lock-файлы зависимостей).
@@ -117,7 +134,7 @@ pre-commit install --hook-type pre-commit --hook-type pre-push
 |---|---|
 | `git commit` | ruff (с автоисправлением), ruff format, лишние пробелы, перевод строки в конце файла, окончания строк LF, синтаксис YAML, маркеры конфликтов слияния, большие файлы |
 | `git push` | все тесты: `python -m pytest -q` на стенде по умолчанию (3.0.0, порт 8080); `BASE_URL` из терминала не учитывается |
-| GitHub Actions | хуки стадии commit, `pytest --collect-only` (тесты импортируются и собираются; стенда там нет) и `pytest selftests` (механизм проверок) |
+| GitHub Actions, `lint.yml` | хуки стадии commit, `pytest --collect-only` (тесты импортируются и собираются) и `pytest selftests` (механизм проверок); API-тесты — в `api-tests.yml` (см. «GitHub Actions (CI)») |
 
 Если хук что-то исправил (ruff, пробелы), коммит останавливается: проверьте изменения, `git add` и повторите коммит.
 

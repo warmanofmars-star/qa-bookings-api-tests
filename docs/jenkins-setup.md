@@ -33,7 +33,7 @@
    - Branch Specifier: `*/main` (или нужная ветка);
    - Script Path: `Jenkinsfile`.
 4. Save → **Build Now**: первая сборка регистрирует триггер из Jenkinsfile.
-5. 5. После смены Branch Specifier один раз запустить сборку вручную: при push Jenkins проверяет ветку прошлой сборки, а не новую настройку.
+5. После смены Branch Specifier один раз запустить сборку вручную: при push Jenkins проверяет ветку прошлой сборки, а не новую настройку.
 
 ## Вебхук GitHub через ngrok
 
