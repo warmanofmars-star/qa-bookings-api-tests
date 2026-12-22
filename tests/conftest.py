@@ -9,67 +9,13 @@ from api.statistics_api import StatisticsApi
 from config import ADMIN, BASE_URL, MONGO_URL, OTHER_USER, USER
 from data.builders import booking_payload
 from db.bookings_db import BookingsDb
-from utils import contract
 
-# Реестр известных дефектов (tests/known_defects.yaml): знакомые падения → xfailed.
-pytest_plugins = ["tests.known_defects"]
+# Отложенная проверка контракта (tests/contract_check.py) и реестр известных
+# дефектов (tests/known_defects.yaml): знакомые падения → xfailed.
+pytest_plugins = ["tests.contract_check", "tests.known_defects"]
 
 # Заведомо невалидный Bearer-токен: похож на JWT, но подпись не сходится.
 INVALID_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhdXRvdGVzdCJ9.invalid-signature"
-
-
-# --- Отложенная проверка контракта («сначала поведение, потом контракт») ---------------
-#
-# Клиенты записывают нарушения контракта в utils.contract, а не падают сразу.
-# Хуки ниже решают, что с ними делать: если проверки теста прошли — тест падает
-# с перечнем нарушений; если тест упал сам — его ошибка остаётся главной, а нарушения
-# идут в отчёт секцией «Contract violations». Так тест сначала говорит о нарушенном
-# правиле, и один дефект контракта не маскирует другой дефект (локализация).
-
-
-def _format_violations(violations):
-    """Перечень нарушений; в первой строке — суть первого (видна в -rf)."""
-    first_line = violations[0].splitlines()[0]
-    lines = [f"{len(violations)} contract violation(s); first: {first_line}"]
-    lines += [f"\n{number}. {text}" for number, text in enumerate(violations, 1)]
-    return "\n".join(lines)
-
-
-def _add_violations_section(item, when, violations):
-    if violations:
-        item.add_report_section(when, "Contract violations", _format_violations(violations))
-
-
-@pytest.hookimpl(hookwrapper=True, tryfirst=True)
-def pytest_runtest_setup(item):
-    # Новый тест — пустой коллектор: нарушения прошлых тестов не протекают.
-    contract.start_collecting()
-    outcome = yield
-    if outcome.excinfo is not None:
-        # Фикстура упала: её ошибка главная, нарушения — отдельной секцией.
-        _add_violations_section(item, "setup", contract.take_violations())
-
-
-@pytest.hookimpl(hookwrapper=True)
-def pytest_runtest_call(item):
-    outcome = yield
-    violations = contract.take_violations()
-    if not violations:
-        return
-    if outcome.excinfo is None:
-        # Все проверки теста прошли, но контракт нарушен: тест FAILED.
-        failure = pytest.fail.Exception(_format_violations(violations), pytrace=False)
-        outcome.force_exception(failure)
-    else:
-        # Тест упал на своей проверке: она главная, контракт — дополнительной секцией.
-        _add_violations_section(item, "call", violations)
-
-
-@pytest.hookimpl(hookwrapper=True)
-def pytest_runtest_teardown(item):
-    yield
-    # Сбор завершается при любом исходе; нарушения из teardown фикстур — секцией.
-    _add_violations_section(item, "teardown", contract.stop_collecting())
 
 
 def get_token(auth_api, credentials):
