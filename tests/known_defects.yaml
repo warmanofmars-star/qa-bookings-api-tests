@@ -1,0 +1,108 @@
+# Реестр известных дефектов: «знакомые» падения на сборках с известными регрессиями.
+# Как работает — tests/known_defects.py и docs/COVERAGE.md, раздел 7.
+#
+# Поля записи:
+#   issue  — номер issue в GitHub;
+#   title  — суть дефекта одной строкой;
+#   url    — ссылка на issue;
+#   builds — версии из GET /api/info (поле version), на которых дефект известен;
+#            на других сборках запись не действует;
+#   match  — регулярное выражение (re.search) или список выражений (совпадение по
+#            любому): по нему узнаётся ПЕРВИЧНАЯ причина падения — текст исключения
+#            теста. Секции отчёта, в том числе «Contract violations», не смотрим:
+#            иначе новый дефект, попутно задевший известный контракт, ушёл бы
+#            в xfailed под чужим номером. Тест, падающий только на контракте,
+#            падает с текстом нарушения — его шаблон и описывает;
+#   tests  — node id тестов вместе с параметрами.
+#
+# Одна запись — одна причина: тест попадает в две записи, только если падает
+# по двум независимым дефектам сразу.
+#
+# #6 (soft delete в MongoDB) в реестр не включён: автотеста на него нет, а запись
+# без тестов ничего не сопоставляет и только размывает реестр. Полный список
+# дефектов — docs/COVERAGE.md, раздел 7; запись #6 появится вместе с тестом.
+
+- issue: 1
+  title: totalPrice is a string in GET /api/bookings/{id}
+  url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/1
+  builds: ["3.1.0-rc"]
+  match:
+    # Нарушение схемы GET по id — причина падения тестов контракта и матрицы доступа.
+    - |-
+      Contract GET /api/bookings/\{id\}: body does not match schema at totalPrice: '[^']*' is not of type 'number'
+    # test_get_booking_by_id падает на сравнении тел (diff pytest по словарям).
+    # Совпадает, только если блок «Differing items» — ровно одна строка: totalPrice
+    # с тем же значением, но строкой ('160.00' вместо 160). Следующая строка —
+    # пустая, «Use -v …» или конец: другое отличающееся поле, «Left/Right contains»
+    # или обрезанный вывод не совпадут. Блок одинаков на -q, -v и -vv.
+    - |-
+      \n *Differing items:\n *\{'totalPrice': '(\d+)(?:\.0+)?'\} != \{'totalPrice': \1(?:\.0+)?\}(?:\n *(?:\n|Use -v to get more diff)|\Z)
+  tests:
+    - tests/test_booking_schema.py::test_booking_by_id_matches_schema
+    - tests/test_bookings.py::test_get_booking_by_id
+    - tests/test_access_matrix.py::test_get_booking[GET-booking/owner]
+    - tests/test_access_matrix.py::test_get_booking[GET-booking/admin]
+
+- issue: 2
+  title: booking validation errors ignore ErrorResponse
+  url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/2
+  builds: ["3.1.0-rc"]
+  # 400 с телом {"message": ...} вместо {"error": {...}}.
+  match: |-
+    Additional properties are not allowed \('message' was unexpected\)\s+POST \S+/api/bookings -> 400
+  tests:
+    - tests/test_contract.py::test_validation_error_contract
+    - tests/test_booking_validation.py::test_invalid_field_is_rejected[roomNumber-0]
+    - tests/test_booking_validation.py::test_invalid_field_is_rejected[roomNumber-51]
+    - tests/test_booking_validation.py::test_invalid_field_is_rejected[guests-3]
+    - tests/test_booking_validation.py::test_booking_length_boundaries[31-400]
+
+- issue: 3
+  title: checkOut == checkIn is accepted (0 nights)
+  url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/3
+  builds: ["3.1.0-rc"]
+  # Ждали 400, а бронь на 0 ночей создана.
+  match: |-
+    Expected status 400\.\s+POST \S+/api/bookings -> 201\s+Body: .*"nights":0[,}]
+  tests:
+    - tests/test_booking_validation.py::test_booking_length_boundaries[0-400]
+
+- issue: 10
+  title: partial overlap is accepted on create, PATCH and PUT (BR-04)
+  url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/10
+  builds: ["3.1.0-rc"]
+  # Ждали 409 BOOKING_OVERLAP, а создание / перенос прошли успешно.
+  match: |-
+    Expected status 409\.\s+(POST \S+/api/bookings -> 201|(PATCH|PUT) \S+/api/bookings/\w+ -> 200)
+  tests:
+    - tests/test_booking_overlap.py::test_overlapping_booking_is_rejected[partial-left]
+    - tests/test_booking_overlap.py::test_overlapping_booking_is_rejected[partial-right]
+    - tests/test_booking_overlap.py::test_overlapping_booking_is_rejected[inside]
+    - tests/test_booking_overlap.py::test_overlapping_booking_is_rejected[outside]
+    - tests/test_booking_overlap.py::test_moving_booking_into_overlap_is_rejected[patch-dates]
+    - tests/test_booking_overlap.py::test_moving_booking_into_overlap_is_rejected[put-dates]
+
+- issue: 12
+  title: user reads someone else's booking (GET /api/bookings/{id} -> 200, BR-08)
+  url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/12
+  builds: ["3.1.0-rc"]
+  # Ждали 404, а mark получил бронь anna. #1 в секции «Contract violations» этих
+  # тестов — следствие утечки: при 404 тела брони нет, поэтому записи #1 здесь нет.
+  match: |-
+    Expected status 404\.\s+GET \S+/api/bookings/\w+ -> 200
+  tests:
+    - tests/test_access_matrix.py::test_get_booking[GET-booking/other]
+    - tests/test_data_access.py::test_foreign_booking_looks_like_missing_one
+
+- issue: 13
+  title: GET /api/bookings items have no createdAt
+  url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/13
+  builds: ["3.1.0-rc"]
+  match: |-
+    Contract GET /api/bookings: body does not match schema at items/\d+: 'createdAt' is a required property
+  tests:
+    - tests/test_access_matrix.py::test_list_bookings[GET-bookings/owner]
+    - tests/test_access_matrix.py::test_list_bookings[GET-bookings/other]
+    - tests/test_access_matrix.py::test_list_bookings[GET-bookings/admin]
+    - tests/test_data_access.py::test_user_list_contains_only_own_bookings
+    - tests/test_data_access.py::test_name_filter_respects_owner

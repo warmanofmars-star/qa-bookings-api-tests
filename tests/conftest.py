@@ -11,6 +11,9 @@ from data.builders import booking_payload
 from db.bookings_db import BookingsDb
 from utils import contract
 
+# Реестр известных дефектов (tests/known_defects.yaml): знакомые падения → xfailed.
+pytest_plugins = ["tests.known_defects"]
+
 # Заведомо невалидный Bearer-токен: похож на JWT, но подпись не сходится.
 INVALID_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhdXRvdGVzdCJ9.invalid-signature"
 
