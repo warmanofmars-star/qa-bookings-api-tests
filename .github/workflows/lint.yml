@@ -1,14 +1,25 @@
 # Проверки качества кода на GitHub. Стенда QA Bookings здесь нет, поэтому
 # API-тесты не запускаются: только хуки стадии pre-commit, сбор тестов pytest
 # и тесты механизма проверок (selftests/: без стенда и сети).
+# API-тесты на своём стенде — в api-tests.yml.
 name: lint
 
 on:
+  # push только в main: ветка с PR проверяется событием pull_request, без двойного запуска.
   push:
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
+
+# Как в api-tests.yml: новый push в PR отменяет старый прогон, прогоны main не отменяются.
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name == 'pull_request'
+    && format('pr-{0}', github.event.pull_request.number)
+    || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:

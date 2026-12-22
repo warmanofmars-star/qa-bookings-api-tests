@@ -1,0 +1,120 @@
+# API-тесты на своём чистом стенде (compose.ci.yaml), как в Jenkins: вся логика —
+# в ci/run.sh. Две независимые job: 3.0.0 (gate) и 3.1.0-rc. Selftests — в lint.yml.
+# Образы стенда — приватный пакет ghcr.io, обновление digest: docs/github-actions.md.
+name: api-tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+# Новый push в PR отменяет его старый прогон. У push в main и ручного запуска
+# группа своя на каждый прогон (run_id): они не отменяются и не ждут друг друга.
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name == 'pull_request'
+    && format('pr-{0}', github.event.pull_request.number)
+    || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Только linux/amd64: digest манифеста этой платформы, не индекса.
+  # 3.0.0
+  STAND_IMAGE: ghcr.io/warmanofmars-star/qa-bookings-advanced@sha256:a503c990d510629f1e4be64f5d411f5598171c1b38c6d52c14197a4828f0a6fa
+  # 3.1.0-rc
+  STAND_RC_IMAGE: ghcr.io/warmanofmars-star/qa-bookings-advanced@sha256:87d705b0cbfb80f9a7bb6c00ecc17fc1de0937e511a443d31aeaa1e8e229e9e0
+  COMPOSE_FILE: compose.tests.yaml:compose.ci.yaml
+
+jobs:
+  api-tests:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      # Упавший gate не отменяет rc: видны оба результата.
+      fail-fast: false
+      matrix:
+        include:
+          - name: 3.0.0 (gate)
+            suite: stable
+          - name: 3.1.0-rc
+            suite: rc
+    env:
+      # Префикс qabt-ci- требует ci/run.sh; attempt — повторный запуск не совпадёт.
+      COMPOSE_PROJECT_NAME: qabt-ci-gha-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.suite }}
+      SUITE: ${{ matrix.suite }}
+      BUILD_NAME: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Вход в ghcr.io (GITHUB_TOKEN, только чтение пакетов)
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Образ стенда по digest (до 3 попыток)
+        run: |
+          case $SUITE in
+            stable) image=$STAND_IMAGE ;;
+            rc) image=$STAND_RC_IMAGE ;;
+          esac
+          for attempt in 1 2 3; do
+            echo "pull $image, попытка $attempt из 3"
+            docker pull --platform linux/amd64 "$image" && exit 0
+            [ "$attempt" -lt 3 ] && sleep $((attempt * 10))
+          done
+          echo "::error title=Сбой инфраструктуры::образ стенда не скачан: $image (доступ пакета Read для репозитория?)"
+          exit 2
+
+      - name: Сборка образа тестов
+        run: |
+          sh ci/run.sh build || {
+            echo "::error title=Сбой инфраструктуры::образ тестов не собрался (код 2)"
+            exit 2
+          }
+
+      - name: Тесты (ci/run.sh ${{ matrix.suite }})
+        id: tests
+        run: |
+          code=0
+          sh ci/run.sh "$SUITE" || code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          case $code in
+            0) ;;
+            1) echo "::error title=Упавшие тесты::$BUILD_NAME: есть упавшие тесты (код 1), см. сводку и JUnit XML" ;;
+            2) echo "::error title=Сбой инфраструктуры::$BUILD_NAME: тесты не дали результата (код 2), см. лог шага" ;;
+            *) echo "::error title=Сбой инфраструктуры::$BUILD_NAME: неожиданный код $code" ;;
+          esac
+          exit "$code"
+
+      - name: Сводка
+        if: ${{ !cancelled() }}
+        env:
+          TESTS_CODE: ${{ steps.tests.outputs.code }}
+        run: >-
+          python3 ci/junit_summary.py "reports/junit-$SUITE.xml"
+          --build "$BUILD_NAME" --exit-code "$TESTS_CODE" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: JUnit XML в артефакт
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: junit-${{ matrix.suite }}
+          path: reports/junit-${{ matrix.suite }}.xml
+          if-no-files-found: warn
+          # Квота хранилища общая с пакетами ghcr.io: держим недолго.
+          retention-days: 7
+
+      # Как в Jenkins: сбой уборки — только предупреждение (раннер всё равно одноразовый).
+      - name: Уборка
+        if: ${{ always() }}
+        run: |
+          sh ci/run.sh down || echo "::warning title=Уборка::ci/run.sh down завершился с ошибкой"
+          docker logout ghcr.io
