@@ -12,7 +12,8 @@ from db.bookings_db import BookingsDb
 
 # Отложенная проверка контракта (tests/contract_check.py) и реестр известных
 # дефектов (tests/known_defects.yaml): знакомые падения → xfailed.
-pytest_plugins = ["tests.contract_check", "tests.known_defects"]
+# Ранняя проверка стенда (tests/stand_check.py): недоступен — одна понятная ошибка.
+pytest_plugins = ["tests.contract_check", "tests.known_defects", "tests.stand_check"]
 
 # Заведомо невалидный Bearer-токен: похож на JWT, но подпись не сходится.
 INVALID_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhdXRvdGVzdCJ9.invalid-signature"
