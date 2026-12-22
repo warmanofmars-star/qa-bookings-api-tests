@@ -27,6 +27,9 @@ repos:
         args: [--fix=lf]
         stages: [pre-commit]
       - id: check-yaml
+        # --unsafe: только синтаксис, без разбора тегов. Иначе хук не знает
+        # теги Compose (!reset, !override в compose.ci.yaml); их проверяет docker compose config.
+        args: [--unsafe]
         stages: [pre-commit]
       - id: check-merge-conflict
         stages: [pre-commit]

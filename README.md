@@ -69,7 +69,9 @@ PyCharm: File → Open → эта папка; интерпретатор про�
 | Система | Что сделать |
 |---|---|
 | Windows, macOS (Docker Desktop) | ничего: Docker Desktop разрешает контейнеру создавать файлы в папке проекта |
-| Linux, CI-агент (Jenkins) | создать папку заранее и запускать от своего UID: `mkdir -p reports && export TESTS_UID=$(id -u) TESTS_GID=$(id -g)` |
+| Linux | создать папку заранее и запускать от своего UID: `mkdir -p reports && export TESTS_UID=$(id -u) TESTS_GID=$(id -g)` |
+
+В Jenkins это не нужно: там нет монтирования `./reports`, отчёты забирает `ci/run.sh` через `docker cp`.
 
 На Linux папка проекта принадлежит вашему пользователю. Контейнер с чужим UID не может в неё писать, а если папки нет, Docker создаст её от root. Со своим UID отчёты принадлежат вам: их можно удалить без `sudo`, а Jenkins сможет очистить workspace. Docker Desktop запоминает владельца файла, созданного в контейнере. Если вы сменили `TESTS_UID`, старый отчёт с тем же именем не перезапишется: удалите папку `reports/`.
 
@@ -83,6 +85,18 @@ PyCharm: File → Open → эта папка; интерпретатор про�
 | `no service selected` | запущен `up` без имени сервиса | запускать через `run --rm tests-stable` / `tests-rc` |
 
 Ранняя проверка стенда (`GET /ready`, один раз за прогон) работает и без Docker: при недоступном стенде `python -m pytest` выводит одно сообщение вместо сотни одинаковых ошибок. При `--collect-only` и в `selftests` проверки нет.
+
+## Jenkins (CI)
+
+`Jenkinsfile` на каждую сборку поднимает свой чистый стенд (`compose.ci.yaml`: 3.0.0, 3.1.0-rc, mongo в памяти, своя сеть), гоняет selftests и тесты на обеих сборках, публикует JUnit и всё за собой удаляет. Рабочий стенд `qa-bookings-advanced` не затрагивается. Вся логика — в `ci/run.sh` (POSIX sh), его же можно вызвать вручную:
+
+```sh
+export COMPOSE_PROJECT_NAME=qabt-ci-manual   # префикс qabt-ci- обязателен
+sh ci/run.sh prepare && sh ci/run.sh build && sh ci/run.sh selftests
+sh ci/run.sh stable; sh ci/run.sh rc; sh ci/run.sh down
+```
+
+Коды: `0` — успех, `1` — есть упавшие тесты, `2` — сбой инфраструктуры. Настройка job, вебхук и статусы — `docs/jenkins-setup.md`.
 
 ## Разработка
 
