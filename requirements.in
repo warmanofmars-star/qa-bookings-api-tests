@@ -5,5 +5,7 @@
 requests>=2.34.2
 pytest>=9.2.0
 jsonschema>=4.26.0
+# Проверка format: date-time в jsonschema (без него FormatChecker молча пропускает date-time).
+rfc3339-validator>=0.1.4
 PyYAML>=6.0.4
 pymongo>=4.20.3

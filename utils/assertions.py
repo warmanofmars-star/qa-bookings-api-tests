@@ -1,8 +1,6 @@
 """Общие проверки ответов API."""
 
-import jsonschema
-
-from utils.contract import SPEC, _resolve, describe_response
+from utils.contract import SPEC, _resolve, describe_response, schema_errors
 
 # Схема единого формата ошибки (BR-11) прямо из контракта.
 # "components" нужен, чтобы внутри схемы работали ссылки "$ref".
@@ -16,7 +14,8 @@ def assert_error(response, status, code, fields=None):
     """Проверяет ответ-ошибку по контракту.
 
     1. Статус-код равен status.
-    2. Тело соответствует схеме ErrorResponse из openapi.yaml (BR-11).
+    2. Тело соответствует схеме ErrorResponse из openapi.yaml (BR-11);
+       при провале перечислены все ошибки схемы, а не первая.
     3. error.code равен code.
     4. Если передан fields: каждое поле есть в error.details[].field.
 
@@ -31,12 +30,12 @@ def assert_error(response, status, code, fields=None):
     except ValueError:
         raise AssertionError(f"Body is not valid JSON.\n{where}") from None
 
-    try:
-        jsonschema.validate(instance=body, schema=ERROR_SCHEMA)
-    except jsonschema.ValidationError as error:
+    errors = schema_errors(body, ERROR_SCHEMA)
+    if errors:
+        listed = "\n".join(f"  - {error}" for error in errors)
         raise AssertionError(
-            f"Body does not match ErrorResponse: {error.message}\n{where}"
-        ) from None
+            f"Body does not match ErrorResponse ({len(errors)} error(s)):\n{listed}\n{where}"
+        )
 
     error = body["error"]
     assert error["code"] == code, f"Expected error.code {code!r}, got {error['code']!r}.\n{where}"

@@ -2,18 +2,30 @@
 # Как работает — tests/known_defects.py и docs/COVERAGE.md, раздел 7.
 #
 # Поля записи:
-#   issue  — номер issue в GitHub;
-#   title  — суть дефекта одной строкой;
-#   url    — ссылка на issue;
-#   builds — версии из GET /api/info (поле version), на которых дефект известен;
-#            на других сборках запись не действует;
-#   match  — регулярное выражение (re.search) или список выражений (совпадение по
-#            любому): по нему узнаётся ПЕРВИЧНАЯ причина падения — текст исключения
-#            теста. Секции отчёта, в том числе «Contract violations», не смотрим:
-#            иначе новый дефект, попутно задевший известный контракт, ушёл бы
-#            в xfailed под чужим номером. Тест, падающий только на контракте,
-#            падает с текстом нарушения — его шаблон и описывает;
-#   tests  — node id тестов вместе с параметрами.
+#   issue    — номер issue в GitHub;
+#   title    — суть дефекта одной строкой;
+#   url      — ссылка на issue;
+#   builds   — версии из GET /api/info (поле version), на которых дефект известен;
+#              на других сборках запись не действует;
+#   match    — ПЕРВИЧНАЯ причина падения теста: регулярное выражение (re.search) или
+#              список выражений (совпадение по любому) по тексту исключения теста.
+#              Секции отчёта, в том числе «Contract violations», не смотрим: иначе новый
+#              дефект, попутно задевший известный контракт, ушёл бы в xfailed под чужим
+#              номером;
+#   contract — нарушения контракта, которые вызывает дефект: выражение или список по
+#              тексту нарушения — «Contract <операция>: <суть>» и на следующей строке
+#              «<METHOD> <URL> -> <статус>» (тело ответа в текст не входит);
+#   tests    — node id тестов вместе с параметрами.
+# match и contract необязательны по отдельности, но хотя бы одно поле нужно.
+#
+# Тест из записи — xfailed, только если
+#   a) причина известна: совпал match записи, либо тест упал только на контракте
+#      (явный assert_matches_openapi или отложенная проверка) и одно из этих нарушений
+#      совпало с contract записи;
+#   b) КАЖДОЕ нарушение контракта в тесте объяснено contract какой-либо записи,
+#      активной на этой сборке (не обязательно записи этого теста).
+# Нарушение в секции «Contract violations» не объясняет падение на собственной
+# проверке теста: для a) нужен match.
 #
 # Одна запись — одна причина: тест попадает в две записи, только если падает
 # по двум независимым дефектам сразу.
@@ -26,17 +38,17 @@
   title: totalPrice is a string in GET /api/bookings/{id}
   url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/1
   builds: ["3.1.0-rc"]
-  match:
-    # Нарушение схемы GET по id — причина падения тестов контракта и матрицы доступа.
-    - |-
-      Contract GET /api/bookings/\{id\}: body does not match schema at totalPrice: '[^']*' is not of type 'number'
-    # test_get_booking_by_id падает на сравнении тел (diff pytest по словарям).
-    # Совпадает, только если блок «Differing items» — ровно одна строка: totalPrice
-    # с тем же значением, но строкой ('160.00' вместо 160). Следующая строка —
-    # пустая, «Use -v …» или конец: другое отличающееся поле, «Left/Right contains»
-    # или обрезанный вывод не совпадут. Блок одинаков на -q, -v и -vv.
-    - |-
-      \n *Differing items:\n *\{'totalPrice': '(\d+)(?:\.0+)?'\} != \{'totalPrice': \1(?:\.0+)?\}(?:\n *(?:\n|Use -v to get more diff)|\Z)
+  # test_get_booking_by_id падает на сравнении тел (diff pytest по словарям).
+  # Совпадает, только если блок «Differing items» — ровно одна строка: totalPrice
+  # с тем же значением, но строкой ('160.00' вместо 160). Следующая строка —
+  # пустая, «Use -v …» или конец: другое отличающееся поле, «Left/Right contains»
+  # или обрезанный вывод не совпадут. Блок одинаков на -q, -v и -vv.
+  match: |-
+    \n *Differing items:\n *\{'totalPrice': '(\d+)(?:\.0+)?'\} != \{'totalPrice': \1(?:\.0+)?\}(?:\n *(?:\n|Use -v to get more diff)|\Z)
+  # Тесты контракта и матрицы доступа падают на этом нарушении; в тестах #12 оно
+  # есть в секции «Contract violations».
+  contract: |-
+    Contract GET /api/bookings/\{id\}: body does not match schema at totalPrice: '[^']*' is not of type 'number'\nGET \S+/api/bookings/\w+ -> 200
   tests:
     - tests/test_booking_schema.py::test_booking_by_id_matches_schema
     - tests/test_bookings.py::test_get_booking_by_id
@@ -47,9 +59,16 @@
   title: booking validation errors ignore ErrorResponse
   url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/2
   builds: ["3.1.0-rc"]
-  # 400 с телом {"message": ...} вместо {"error": {...}}.
+  # 400 с телом {"message": ...} вместо {"error": {...}}: ровно две ошибки схемы.
+  # match — падение assert_error (тесты валидации), contract — те же две ошибки
+  # от проверки контракта (test_validation_error_contract и секция остальных тестов).
   match: |-
-    Additional properties are not allowed \('message' was unexpected\)\s+POST \S+/api/bookings -> 400
+    Body does not match ErrorResponse \(2 error\(s\)\):\n  - at <root>: 'error' is a required property\n  - at <root>: Additional properties are not allowed \('message' was unexpected\)\nPOST \S+/api/bookings -> 400
+  contract:
+    - |-
+      Contract POST /api/bookings: body does not match schema at <root>: 'error' is a required property\nPOST \S+/api/bookings -> 400
+    - |-
+      Contract POST /api/bookings: body does not match schema at <root>: Additional properties are not allowed \('message' was unexpected\)\nPOST \S+/api/bookings -> 400
   tests:
     - tests/test_contract.py::test_validation_error_contract
     - tests/test_booking_validation.py::test_invalid_field_is_rejected[roomNumber-0]
@@ -61,9 +80,11 @@
   title: checkOut == checkIn is accepted (0 nights)
   url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/3
   builds: ["3.1.0-rc"]
-  # Ждали 400, а бронь на 0 ночей создана.
+  # Ждали 400, а бронь на 0 ночей создана; её тело нарушает Booking.nights (minimum 1).
   match: |-
     Expected status 400\.\s+POST \S+/api/bookings -> 201\s+Body: .*"nights":0[,}]
+  contract: |-
+    Contract POST /api/bookings: body does not match schema at nights: 0 is less than the minimum of 1\nPOST \S+/api/bookings -> 201
   tests:
     - tests/test_booking_validation.py::test_booking_length_boundaries[0-400]
 
@@ -71,7 +92,8 @@
   title: partial overlap is accepted on create, PATCH and PUT (BR-04)
   url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/10
   builds: ["3.1.0-rc"]
-  # Ждали 409 BOOKING_OVERLAP, а создание / перенос прошли успешно.
+  # Ждали 409 BOOKING_OVERLAP, а создание / перенос прошли успешно. Тела 201 / 200 —
+  # корректные Booking, нарушений контракта дефект не даёт: contract нет.
   match: |-
     Expected status 409\.\s+(POST \S+/api/bookings -> 201|(PATCH|PUT) \S+/api/bookings/\w+ -> 200)
   tests:
@@ -86,8 +108,9 @@
   title: user reads someone else's booking (GET /api/bookings/{id} -> 200, BR-08)
   url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/12
   builds: ["3.1.0-rc"]
-  # Ждали 404, а mark получил бронь anna. #1 в секции «Contract violations» этих
-  # тестов — следствие утечки: при 404 тела брони нет, поэтому записи #1 здесь нет.
+  # Ждали 404, а mark получил бронь anna. Нарушение #1 (totalPrice) в секции
+  # «Contract violations» этих тестов — следствие утечки: при 404 тела брони нет.
+  # Его объясняет contract записи #1 (условие b), поэтому contract здесь нет.
   match: |-
     Expected status 404\.\s+GET \S+/api/bookings/\w+ -> 200
   tests:
@@ -98,8 +121,9 @@
   title: GET /api/bookings items have no createdAt
   url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/13
   builds: ["3.1.0-rc"]
-  match: |-
-    Contract GET /api/bookings: body does not match schema at items/\d+: 'createdAt' is a required property
+  # Все тесты записи падают только на контракте (их проверки BR-08 проходят).
+  contract: |-
+    Contract GET /api/bookings: body does not match schema at items/\*: 'createdAt' is a required property \(\d+ items?\)\nGET \S+/api/bookings(\?\S*)? -> 200
   tests:
     - tests/test_access_matrix.py::test_list_bookings[GET-bookings/owner]
     - tests/test_access_matrix.py::test_list_bookings[GET-bookings/other]

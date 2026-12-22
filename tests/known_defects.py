@@ -1,10 +1,21 @@
 """Плагин pytest: известные дефекты из tests/known_defects.yaml.
 
-На сборке, где дефект известен (версия из GET /api/info входит в builds):
-- тест из записи упал, и первичная причина (текст исключения фазы call) совпала
-  с одним из шаблонов match → xfailed с номером issue;
-- упал, но не совпал → остаётся failed с пояснением «failure is different»;
-- прошёл → failed «looks fixed»: issue пора закрыть, запись — удалить.
+У записи два вида шаблонов (оба — строка или список регулярных выражений,
+нужен хотя бы один вид):
+- match    — первичная причина падения теста: текст исключения фазы call;
+- contract — нарушения контракта, которые вызывает дефект (текст Violation:
+  суть и строка запроса, без тела ответа).
+
+На сборке, где дефект известен (версия из GET /api/info входит в builds),
+тест из записи становится xfailed, только если выполнены ОБА условия:
+a) первичная причина известна: совпал match записи этого теста, либо тест упал
+   только на контракте и среди этих нарушений есть совпадение с contract записи
+   этого теста;
+b) КАЖДОЕ нарушение контракта, собранное в тесте, объяснено полем contract
+   какой-либо записи, активной на этой сборке.
+Не выполнено a) → failed «failure is different — investigate»; не выполнено b) →
+failed «new contract violation next to known defect #N» со списком необъяснённых
+нарушений; тест прошёл → failed «looks fixed»: issue пора закрыть, запись — удалить.
 На других сборках запись не действует. Выключить реестр: --no-known-defects
 или KNOWN_DEFECTS=off.
 
@@ -23,9 +34,12 @@ import requests
 import yaml
 
 from config import BASE_URL
+from tests.contract_check import FAILED_ON_CONTRACT, VIOLATIONS
+from utils.contract import ContractViolation
 
 REGISTRY_FILE = Path(__file__).resolve().parent / "known_defects.yaml"
-REQUIRED_FIELDS = ("issue", "title", "url", "builds", "match", "tests")
+REQUIRED_FIELDS = ("issue", "title", "url", "builds", "tests")
+PATTERN_FIELDS = ("match", "contract")  # нужно хотя бы одно из них
 # ANSI-коды цвета: при цветном терминале pytest подсвечивает ими diff в сообщении assert.
 ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -42,7 +56,8 @@ class Defect:
     title: str
     url: str
     builds: tuple
-    match: tuple  # скомпилированные шаблоны; совпадение по любому из них
+    match: tuple  # шаблоны первичной причины; совпадение по любому из них
+    contract: tuple  # шаблоны нарушений контракта, которые вызывает дефект
     tests: tuple
 
     @property
@@ -50,50 +65,71 @@ class Defect:
         return f"known defect #{self.issue}: {self.title} ({self.url})"
 
     def matches(self, text):
+        """Первичная причина падения (текст исключения) — этот дефект?"""
         return any(pattern.search(text) for pattern in self.match)
 
-    def describe_match(self):
-        return "\n".join(f"  match: {pattern.pattern}" for pattern in self.match)
+    def explains(self, violation):
+        """Нарушение контракта вызвано этим дефектом?"""
+        return any(pattern.search(str(violation)) for pattern in self.contract)
+
+    def describe_patterns(self):
+        return "\n".join(
+            f"  {field}: {pattern.pattern}"
+            for field in PATTERN_FIELDS
+            for pattern in getattr(self, field)
+        )
 
 
-def compile_match(value, where):
-    """match — строка или непустой список строк; каждая — регулярное выражение."""
+def compile_patterns(value, field, where):
+    """match / contract — строка или непустой список строк; каждая — регулярное выражение."""
     patterns = [value] if isinstance(value, str) else value
     if not isinstance(patterns, list) or not patterns:
-        raise pytest.UsageError(f"{where}: match must be a regex or a non-empty list of regexes")
+        raise pytest.UsageError(f"{where}: {field} must be a regex or a non-empty list of regexes")
     compiled = []
     for pattern in patterns:
         if not isinstance(pattern, str) or not pattern:
-            raise pytest.UsageError(f"{where}: every match item must be a non-empty string")
+            raise pytest.UsageError(f"{where}: every {field} item must be a non-empty string")
         try:
             compiled.append(re.compile(pattern))
         except re.error as error:
-            raise pytest.UsageError(f"{where}: bad match regex {pattern!r}: {error}") from None
+            raise pytest.UsageError(f"{where}: bad {field} regex {pattern!r}: {error}") from None
     return tuple(compiled)
 
 
-def load_registry(path=REGISTRY_FILE):
-    """Читает реестр; ошибка формата — сразу UsageError: битый реестр хуже, чем никакой."""
+def load_registry(path=None):
+    """Читает реестр; ошибка формата — сразу UsageError: битый реестр хуже, чем никакой.
+
+    path=None — tests/known_defects.yaml (REGISTRY_FILE читается в момент вызова).
+    """
+    path = path or REGISTRY_FILE
     entries = yaml.safe_load(path.read_text(encoding="utf-8")) or []
     if not isinstance(entries, list):
         raise pytest.UsageError(f"{path.name}: expected a list of defects")
     defects = []
     for number, entry in enumerate(entries, 1):
         where = f"{path.name}, entry {number}"
-        missing = [field for field in REQUIRED_FIELDS if field not in (entry or {})]
+        if not isinstance(entry, dict):
+            raise pytest.UsageError(f"{where}: expected a mapping with fields {REQUIRED_FIELDS}")
+        missing = [field for field in REQUIRED_FIELDS if field not in entry]
         if missing:
             raise pytest.UsageError(f"{where}: missing fields {missing}")
+        where = f"{where} (#{entry['issue']})"
         if not entry["builds"] or not entry["tests"]:
-            raise pytest.UsageError(f"{where} (#{entry['issue']}): builds and tests must be filled")
-        match = compile_match(entry["match"], f"{where} (#{entry['issue']})")
+            raise pytest.UsageError(f"{where}: builds and tests must be filled")
+        if not any(field in entry for field in PATTERN_FIELDS):
+            raise pytest.UsageError(f"{where}: at least one of {list(PATTERN_FIELDS)} is required")
+        patterns = {
+            field: compile_patterns(entry[field], field, where) if field in entry else ()
+            for field in PATTERN_FIELDS
+        }
         defects.append(
             Defect(
                 issue=entry["issue"],
                 title=entry["title"],
                 url=entry["url"],
                 builds=tuple(str(build) for build in entry["builds"]),
-                match=match,
                 tests=tuple(entry["tests"]),
+                **patterns,
             )
         )
     return defects
@@ -127,8 +163,7 @@ def failure_text(call):
     Секции отчёта (в том числе «Contract violations») не используем: тест,
     упавший на СВОЕЙ проверке (например, утечка по BR-08), мог попутно собрать
     нарушение контракта известного дефекта — совпадение по секции спрятало бы
-    новый дефект под старым номером. Тест, падающий только на контракте, падает
-    через хук отложенной проверки, и его исключение — сам текст нарушения.
+    новый дефект под старым номером.
 
     Берём сообщение исключения, а не отформатированный трейсбек: вид трейсбека
     зависит от --tb (префиксы «E   », исходный код теста). Цветовые ANSI-коды
@@ -137,6 +172,25 @@ def failure_text(call):
     if call.excinfo is None:
         return ""
     return ANSI_ESCAPE.sub("", str(call.excinfo.value))
+
+
+def contract_failure(item, call):
+    """Нарушения, на которых тест упал, если упал только на контракте, иначе [].
+
+    Только на контракте — значит, исключение теста — это нарушения: явный
+    assert_matches_openapi (ContractViolation) или отложенная проверка, когда
+    все собственные проверки теста прошли (tests/contract_check.py).
+    """
+    if isinstance(call.excinfo.value, ContractViolation):
+        return call.excinfo.value.violations
+    if item.stash.get(FAILED_ON_CONTRACT, False):
+        return item.stash[VIOLATIONS]
+    return []
+
+
+def unique(violations):
+    """Без повторов (один ответ мог проверить и клиент, и явный assert), порядок сохранён."""
+    return list({str(violation): violation for violation in violations}.values())
 
 
 def failure_from_message(item, message):
@@ -168,6 +222,10 @@ class KnownDefectsPlugin:
         if self.version is None:
             return []
         return [d for d in self.by_test.get(node_id, ()) if self.version in d.builds]
+
+    def explained(self, violation):
+        """Нарушение объяснено полем contract какой-либо записи, активной на этой сборке."""
+        return any(self.version in d.builds and d.explains(violation) for d in self.defects)
 
     # --- целостность реестра -----------------------------------------------------------
 
@@ -252,22 +310,43 @@ class KnownDefectsPlugin:
         if not report.failed:
             return  # skipped — сопоставлять нечего
 
+        # a) Первичная причина известна? Нарушение контракта объясняет падение, только
+        # если тест упал на нём самом, а не на своей проверке с нарушением в секции.
         text = failure_text(call)
-        matched = [d for d in defects if d.matches(text)]
-        if matched:
-            report.outcome = "skipped"
-            report.wasxfail = "; ".join(d.reason for d in matched)
-            for defect in matched:
-                self.counts[defect.issue]["xfailed"] += 1
+        failed_on = contract_failure(item, call)
+        known = [d for d in defects if d.matches(text) or any(d.explains(v) for v in failed_on)]
+        if not known:
+            messages = [
+                f"expected known defect #{d.issue}, but the failure is different — investigate\n"
+                f"{d.describe_patterns()}"
+                for d in defects
+            ]
+            report.sections.append(("Known defects", "\n".join(messages)))
+            self._count(defects, "unexpected", item.nodeid, messages)
             return
 
-        messages = [
-            f"expected known defect #{d.issue}, but the failure is different — investigate\n"
-            f"{d.describe_match()}"
-            for d in defects
-        ]
-        report.sections.append(("Known defects", "\n".join(messages)))
-        self._count(defects, "unexpected", item.nodeid, messages)
+        # b) Каждое нарушение контракта в тесте объяснено? Иначе новое нарушение рядом
+        # с известным дефектом спряталось бы в xfailed.
+        collected = [*item.stash.get(VIOLATIONS, []), *failed_on]
+        unexplained = [v for v in unique(collected) if not self.explained(v)]
+        if unexplained:
+            issues = ", ".join(f"#{d.issue}" for d in known)
+            listed = "\n".join(
+                f"  {n}. {v.summary}\n     {v.request_line}" for n, v in enumerate(unexplained, 1)
+            )
+            message = (
+                f"new contract violation next to known defect {issues} — investigate: "
+                f"{len(unexplained)} violation(s) not explained by the contract patterns "
+                f"of entries active on {self.version}\n{listed}"
+            )
+            report.sections.append(("Known defects", message))
+            self._count(known, "new", item.nodeid, [message])
+            return
+
+        report.outcome = "skipped"
+        report.wasxfail = "; ".join(d.reason for d in known)
+        for defect in known:
+            self.counts[defect.issue]["xfailed"] += 1
 
     def _count(self, defects, kind, node_id, messages):
         for defect in defects:
@@ -287,13 +366,14 @@ class KnownDefectsPlugin:
             return
         terminalreporter.write_sep("=", f"known defects on {self.version}")
         terminalreporter.write_line(
-            f"{'issue':<6} {'xfailed':>7} {'unexpected':>10} {'fixed':>5}  title"
+            f"{'issue':<6} {'xfailed':>7} {'unexpected':>10} {'new':>3} {'fixed':>5}  title"
         )
         for defect in active:
             counts = self.counts[defect.issue]
             terminalreporter.write_line(
                 f"{'#' + str(defect.issue):<6} {counts['xfailed']:>7} "
-                f"{counts['unexpected']:>10} {counts['fixed']:>5}  {defect.title}"
+                f"{counts['unexpected']:>10} {counts['new']:>3} {counts['fixed']:>5}  "
+                f"{defect.title}"
             )
         for node_id, message in self.attention:
             terminalreporter.write_line(f"  {node_id}: {message}", red=True)
