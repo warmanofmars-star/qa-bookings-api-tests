@@ -1,0 +1,86 @@
+# Дополнение к compose.tests.yaml для CI: у каждой сборки свой чистый стенд.
+#   COMPOSE_FILE=compose.tests.yaml:compose.ci.yaml sh ci/run.sh <команда>
+# Запускать через ci/run.sh: он задаёт имя проекта и убирает всё за собой.
+#
+# Рабочий стенд (qa-bookings-advanced) не нужен и не затрагивается:
+# своя сеть, свои контейнеры, данные mongo только в памяти (tmpfs).
+# Без container_name и портов хоста: несколько проектов не мешают друг другу.
+
+# Якорь из compose.tests.yaml (с ./reports и сетью стенда) здесь не нужен:
+# убираем, чтобы итоговая конфигурация его не показывала.
+x-tests: !reset null
+
+# Метка образа тестов в CI: по ней ci/run.sh убирает его старые безымянные версии.
+x-ci-label: &ci-label
+  ru.qa-bookings.ci-image: qa-bookings-api-tests
+
+# Окружение API — как в compose.yaml стенда.
+x-api-env: &api-env
+  ENABLE_TEST_API: "true"
+  TEST_API_KEY: qa-reset-key
+
+services:
+  tests-stable:
+    # Своё имя образа: сборка в CI не подменяет локальный qa-bookings-api-tests:local.
+    image: ${TESTS_CI_IMAGE:-qa-bookings-api-tests-ci:latest}
+    build:
+      context: .
+      labels: *ci-label
+    # Без ./reports: отчёт забирает ci/run.sh через docker cp.
+    volumes: !reset []
+    depends_on:
+      api:
+        condition: service_healthy
+
+  tests-rc:
+    image: ${TESTS_CI_IMAGE:-qa-bookings-api-tests-ci:latest}
+    build:
+      context: .
+      labels: *ci-label
+    volumes: !reset []
+    depends_on:
+      api-candidate:
+        condition: service_healthy
+
+  # Healthcheck (GET /ready) есть в самих образах API: service_healthy работает без него здесь.
+  api:
+    image: ${STAND_IMAGE:-qa-bookings-advanced:3.0.0}
+    networks: [stand]
+    environment:
+      <<: *api-env
+      MONGO_URL: mongodb://mongo:27017/qa_bookings_v3
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  api-candidate:
+    image: ${STAND_RC_IMAGE:-qa-bookings-advanced:3.1.0-rc}
+    networks: [stand]
+    environment:
+      <<: *api-env
+      MONGO_URL: mongodb://mongo:27017/qa_bookings_v3_rc
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  mongo:
+    image: ${MONGO_IMAGE:-mongo:7}
+    networks: [stand]
+    # Данные в памяти: без томов, после down ничего не остаётся.
+    # Обе папки — VOLUME в образе; без tmpfs Docker создал бы безымянные тома.
+    tmpfs:
+      - /data/db
+      - /data/configdb
+    # В образе mongo:7 healthcheck нет — тот же, что в compose.yaml стенда.
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+networks:
+  # Не сеть рабочего стенда, а своя сеть проекта (<проект>_stand).
+  # internal: без выхода наружу, тестам и стенду он не нужен.
+  stand: !override
+    internal: true
