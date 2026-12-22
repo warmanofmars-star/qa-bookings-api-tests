@@ -6,7 +6,7 @@
 
 ## Перед началом
 
-1. Стенд запущен: `docker compose up -d` в папке `qa-bookings-advanced`.
+1. Стенд запущен в папке `qa-bookings-advanced`: `docker compose up -d` (3.0.0); вместе с 3.1.0-rc — `docker compose --profile candidate up -d`.
 2. Открываются http://localhost:8080 (Web UI) и http://localhost:8080/api-docs (Swagger UI).
 
 Подробная подготовка — `SETUP_WINDOWS.md` или `SETUP_MACOS.md`.
@@ -39,6 +39,50 @@ PyCharm: File → Open → эта папка; интерпретатор про�
 |---|---|---|
 | Windows PowerShell | `$env:BASE_URL="http://localhost:8082"` | `Remove-Item Env:BASE_URL` |
 | macOS | `export BASE_URL=http://localhost:8082` | `unset BASE_URL` |
+
+## Запуск в Docker
+
+Тесты можно запускать в контейнере, без Python и `.venv` на машине: нужен только Docker и запущенный стенд. На этом же основан запуск в CI (Jenkins, GitHub Actions).
+
+Контейнер подключается к сети стенда (`qa-bookings-advanced_default`) и обращается к сервисам по именам: `api:3000` (3.0.0), `api-candidate:3000` (3.1.0-rc), `mongo:27017`. Порты хоста (8080, 8082, 27018) не нужны.
+
+| Что делаем | Команда (из корня проекта) |
+|---|---|
+| собрать образ (один на обе сборки) | `docker compose -f compose.tests.yaml build tests-stable` |
+| все тесты на 3.0.0 | `docker compose -f compose.tests.yaml run --rm tests-stable` |
+| все тесты на 3.1.0-rc (с реестром известных дефектов) | `docker compose -f compose.tests.yaml run --rm tests-rc` |
+| один файл | `docker compose -f compose.tests.yaml run --rm tests-stable tests/test_auth.py` |
+| отбор по имени | `docker compose -f compose.tests.yaml run --rm tests-rc -k overlap` |
+| rc без реестра | `docker compose -f compose.tests.yaml run --rm tests-rc --no-known-defects` |
+| пересобрать образ и сразу запустить | `docker compose -f compose.tests.yaml run --rm --build tests-stable` |
+| тесты механизма проверок (без стенда и сети) | `docker run --rm --network none qa-bookings-api-tests:local selftests` |
+
+- Всё после имени сервиса передаётся в `python -m pytest` как есть.
+- Код выхода команды равен коду выхода pytest: `0` — всё прошло, `1` — есть упавшие тесты, `4` — стенд недоступен (см. ниже).
+- Простой `docker compose -f compose.tests.yaml up` ничего не запускает: у сервисов есть профили, их запускают только явно, через `run`.
+- `--rm` удаляет контейнер после прогона. Образ берёт код на момент сборки: после правки тестов добавьте `--build` (слой зависимостей возьмётся из кэша, пересоберётся только код).
+
+**Отчёты.** JUnit XML лежит в `reports/`: `junit-stable.xml` и `junit-rc.xml`, у каждой сборки свой файл. Папка не попадает в git (`.gitignore`).
+
+**Права на `reports/`.** Тесты в контейнере работают не от root, а от пользователя с UID 10001. Номер задаётся переменными `TESTS_UID` / `TESTS_GID`:
+
+| Система | Что сделать |
+|---|---|
+| Windows, macOS (Docker Desktop) | ничего: Docker Desktop разрешает контейнеру создавать файлы в папке проекта |
+| Linux, CI-агент (Jenkins) | создать папку заранее и запускать от своего UID: `mkdir -p reports && export TESTS_UID=$(id -u) TESTS_GID=$(id -g)` |
+
+На Linux папка проекта принадлежит вашему пользователю. Контейнер с чужим UID не может в неё писать, а если папки нет, Docker создаст её от root. Со своим UID отчёты принадлежат вам: их можно удалить без `sudo`, а Jenkins сможет очистить workspace. Docker Desktop запоминает владельца файла, созданного в контейнере. Если вы сменили `TESTS_UID`, старый отчёт с тем же именем не перезапишется: удалите папку `reports/`.
+
+**Частые ошибки**
+
+| Сообщение | Причина | Что делать |
+|---|---|---|
+| `network qa-bookings-advanced_default declared as external, but could not be found` | стенд не запущен или его сеть называется иначе | поднять стенд в `qa-bookings-advanced`: 3.0.0 — `docker compose up -d`, 3.1.0-rc — `docker compose --profile candidate up -d`; другое имя сети — посмотреть в `docker network ls` и задать `$env:STAND_NETWORK="<имя>"` (macOS/Linux: `export STAND_NETWORK=<имя>`) |
+| `stand is not ready: http://api:3000/ready is unavailable …`, код выхода 4 | сеть есть, но контейнер API остановлен, ещё стартует или `BASE_URL` указывает не туда | `docker ps`: контейнеры стенда запущены (`Up`), mongo — `healthy`; нет контейнера rc — поднять: `docker compose --profile candidate up -d` в `qa-bookings-advanced`, 3.0.0 — `docker compose up -d`; проверить `BASE_URL` |
+| `PermissionError: … /reports/junit-….xml` | у пользователя контейнера нет прав на `reports/` (Linux) или отчёт создан от другого UID | см. «Права на `reports/`» выше |
+| `no service selected` | запущен `up` без имени сервиса | запускать через `run --rm tests-stable` / `tests-rc` |
+
+Ранняя проверка стенда (`GET /ready`, один раз за прогон) работает и без Docker: при недоступном стенде `python -m pytest` выводит одно сообщение вместо сотни одинаковых ошибок. При `--collect-only` и в `selftests` проверки нет.
 
 ## Разработка
 

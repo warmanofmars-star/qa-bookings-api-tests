@@ -1,0 +1,50 @@
+# Запуск API-тестов в контейнере против сборки стенда QA Bookings.
+#   docker compose -f compose.tests.yaml run --rm tests-stable   # 3.0.0
+#   docker compose -f compose.tests.yaml run --rm tests-rc       # 3.1.0-rc
+# Аргументы pytest — после имени сервиса. Подробно: README, «Запуск в Docker».
+#
+# Стенд (qa-bookings-advanced) должен быть запущен: тесты подключаются к его сети
+# и обращаются к сервисам по именам, без портов хоста.
+
+# Своё имя проекта: контейнеры тестов не смешиваются с контейнерами стенда.
+name: qa-bookings-api-tests
+
+# Общая часть сервисов (YAML-якорь): один образ, одна сеть, одна папка отчётов.
+x-tests: &tests
+  build: .
+  image: qa-bookings-api-tests:local
+  # Не root. На Linux задайте TESTS_UID / TESTS_GID своего пользователя,
+  # чтобы он мог писать в ./reports (см. README). На Windows / macOS Docker
+  # Desktop пускает в папку любой UID, подходит значение по умолчанию.
+  user: "${TESTS_UID:-10001}:${TESTS_GID:-10001}"
+  networks: [stand]
+  volumes:
+    - ./reports:/reports
+  environment: &tests-env
+    MONGO_URL: mongodb://mongo:27017
+
+services:
+  # profiles: при простом `docker compose up` ни один сервис не стартует;
+  # запускаем явно: docker compose -f compose.tests.yaml run --rm <сервис>.
+  tests-stable:
+    <<: *tests
+    profiles: [stable]
+    environment:
+      <<: *tests-env
+      BASE_URL: http://api:3000
+      PYTEST_ADDOPTS: --junitxml=/reports/junit-stable.xml
+
+  tests-rc:
+    <<: *tests
+    profiles: [rc]
+    environment:
+      <<: *tests-env
+      BASE_URL: http://api-candidate:3000
+      PYTEST_ADDOPTS: --junitxml=/reports/junit-rc.xml
+
+networks:
+  # Сеть стенда создаёт его compose-проект; здесь мы к ней только подключаемся.
+  # Другое имя: переменная STAND_NETWORK (docker network ls).
+  stand:
+    external: true
+    name: ${STAND_NETWORK:-qa-bookings-advanced_default}
