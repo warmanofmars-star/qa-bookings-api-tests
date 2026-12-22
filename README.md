@@ -68,6 +68,25 @@ pre-commit install --hook-type pre-commit --hook-type pre-push
 
 Осознанно запушить без тестов (например, правку только документации): `git push --no-verify`.
 
+### Известные дефекты (сборка 3.1.0-rc)
+
+На 3.1.0-rc часть тестов падает из-за уже заведённых issue. Реестр `tests/known_defects.yaml` отделяет эти «знакомые» падения от новых. Версию сборки плагин берёт из `GET /api/info`; на 3.0.0 записей нет, и реестр ничего не меняет.
+
+```
+$env:BASE_URL="http://localhost:8082"; python -m pytest -rxXf; Remove-Item Env:BASE_URL
+```
+
+| В отчёте | Что значит | Что делать |
+|---|---|---|
+| `XFAIL … known defect #N: …` | первичная причина падения (текст исключения теста, без секции «Contract violations») совпала с `match` | ничего: дефект известен, issue открыт |
+| `FAILED` + секция `Known defects`: `expected known defect #N, but the failure is different — investigate` | тест из реестра упал, но не так, как записано | разобрать падение: новый дефект (завести issue) или дефект изменился (уточнить `match`) |
+| `FAILED … #N looks fixed on <версия>: test passed …` | тест из реестра прошёл | проверить исправление, закрыть issue, убрать тест (или всю запись) из реестра |
+| предупреждение `KnownDefectsWarning: … is not among collected tests` | в реестре node id, которого нет среди тестов (переименовали или удалили тест) | поправить node id в реестре |
+
+В конце прогона — таблица по дефектам: сколько тестов xfailed / unexpected / fixed.
+
+Отключить реестр (все тесты показывают реальный результат, например для отладки): `python -m pytest --no-known-defects` или `$env:KNOWN_DEFECTS="off"` (вернуть: `Remove-Item Env:KNOWN_DEFECTS`).
+
 ### Зависимости и lock-файлы
 
 | Файл | Что в нём |
