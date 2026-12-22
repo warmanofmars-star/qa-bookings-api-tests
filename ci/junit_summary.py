@@ -15,6 +15,8 @@ from pathlib import Path
 # Смысл кодов ci/run.sh (для строки «Итог»).
 EXIT_CODES = {
     "0": "все тесты прошли",
+    # Код 0 при xfailed > 0: известные дефекты ожидаемо падают, «все прошли» — неправда.
+    "0-xfailed": "новых падений нет (известные дефекты — xfailed)",
     "1": "есть упавшие тесты",
     "2": "сбой инфраструктуры (см. лог шага с тестами)",
 }
@@ -57,11 +59,20 @@ def collect(root):
     return counts, failed
 
 
+def outcome_line(exit_code, counts=None):
+    """Строка «Итог»; смысл кода 0 зависит от того, есть ли xfailed."""
+    key = exit_code
+    if exit_code == "0" and counts and counts["xfailed"] > 0:
+        key = "0-xfailed"
+    meaning = EXIT_CODES.get(key, "неожиданный код")
+    return [f"Итог `ci/run.sh`: код {exit_code} — {meaning}.", ""]
+
+
 def render(report, build, exit_code):
     out = [f"### API-тесты: {build}", ""]
     if exit_code is not None:
-        meaning = EXIT_CODES.get(exit_code, "неожиданный код")
-        out += [f"Итог `ci/run.sh`: код {exit_code} — {meaning}.", ""]
+        # Счётчики ещё неизвестны; строку уточним после разбора отчёта.
+        out += outcome_line(exit_code)
 
     if not report.is_file() or report.stat().st_size == 0:
         out.append(f"**Отчёта нет** (`{report.as_posix()}`): тесты не запускались или упали")
@@ -75,6 +86,8 @@ def render(report, build, exit_code):
         return out
 
     counts, failed = collect(root)
+    if exit_code is not None:
+        out[2:4] = outcome_line(exit_code, counts)
     if counts["tests"] == 0:
         out.append(f"**В отчёте нет тестов** (`{report.as_posix()}`). Результат неизвестен.")
         return out

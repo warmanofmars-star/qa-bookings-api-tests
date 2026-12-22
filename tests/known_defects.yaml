@@ -30,9 +30,7 @@
 # Одна запись — одна причина: тест попадает в две записи, только если падает
 # по двум независимым дефектам сразу.
 #
-# #6 (soft delete в MongoDB) в реестр не включён: автотеста на него нет, а запись
-# без тестов ничего не сопоставляет и только размывает реестр. Полный список
-# дефектов — docs/COVERAGE.md, раздел 7; запись #6 появится вместе с тестом.
+# Полный список дефектов — docs/COVERAGE.md, раздел 7.
 
 - issue: 1
   title: totalPrice is a string in GET /api/bookings/{id}
@@ -88,6 +86,18 @@
   tests:
     - tests/test_booking_validation.py::test_booking_length_boundaries[0-400]
 
+- issue: 6
+  title: DELETE keeps the document in MongoDB (soft delete, BR-09)
+  url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/6
+  builds: ["3.1.0-rc"]
+  # После DELETE -> 204 документ остался в базе с пометкой deleted: True.
+  # Другая причина (документа нет до DELETE, не 204, документ без deleted: True)
+  # не совпадёт. Ответ 204 без тела — нарушений контракта нет: contract нет.
+  match: |-
+    Booking [0-9a-f]{24} is still in MongoDB after DELETE -> 204: \{'_id': ObjectId\('[0-9a-f]{24}'\), .*'deleted': True[,}]
+  tests:
+    - tests/test_bookings_db.py::test_deleted_booking_is_removed_from_db
+
 - issue: 10
   title: partial overlap is accepted on create, PATCH and PUT (BR-04)
   url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/10
@@ -130,3 +140,24 @@
     - tests/test_access_matrix.py::test_list_bookings[GET-bookings/admin]
     - tests/test_data_access.py::test_user_list_contains_only_own_bookings
     - tests/test_data_access.py::test_name_filter_respects_owner
+
+- issue: 20
+  title: GET /api/statistics counts deleted bookings (BR-09, BR-10)
+  url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/20
+  builds: ["3.1.0-rc"]
+  # Удалённая (soft delete, #6) бронь остаётся в статистике.
+  # 1) test_deleted_booking_is_not_counted: ровно 8 строк расхождения — у anna и у admin
+  #    total, confirmed, suite (ожидали −1) и totalRevenue (ожидали −цена) НЕ изменились
+  #    (actual change +0). Другая дельта, другое поле, лишняя строка или один зритель — мимо.
+  # 2) test_statistics_total_matches_booking_list_after_delete: total статистики БОЛЬШЕ
+  #    total списка. «less than» — другой дефект. Абсолютные числа не важны.
+  # Контракт GET /api/statistics не нарушен: contract нет.
+  match:
+    - |-
+      Statistics changed not as expected:\n  anna: total: before [\d.]+, after [\d.]+, expected [\d.]+ \(change -1\), actual change \+0\n  anna: byStatus\.confirmed: before [\d.]+, after [\d.]+, expected [\d.]+ \(change -1\), actual change \+0\n  anna: byCategory\.suite: before [\d.]+, after [\d.]+, expected [\d.]+ \(change -1\), actual change \+0\n  anna: totalRevenue: before [\d.]+, after [\d.]+, expected [\d.]+ \(change -[\d.]+\), actual change \+0\n  admin: total: before [\d.]+, after [\d.]+, expected [\d.]+ \(change -1\), actual change \+0\n  admin: byStatus\.confirmed: before [\d.]+, after [\d.]+, expected [\d.]+ \(change -1\), actual change \+0\n  admin: byCategory\.suite: before [\d.]+, after [\d.]+, expected [\d.]+ \(change -1\), actual change \+0\n  admin: totalRevenue: before [\d.]+, after [\d.]+, expected [\d.]+ \(change -[\d.]+\), actual change \+0(?:\nassert |\Z)
+    - |-
+      Statistics total is greater than GET /api/bookings total for (?:user|admin): \d+ vs \d+ \(after DELETE of booking [0-9a-f]{24}\)
+  tests:
+    - tests/test_statistics.py::test_deleted_booking_is_not_counted
+    - tests/test_statistics.py::test_statistics_total_matches_booking_list_after_delete[user]
+    - tests/test_statistics.py::test_statistics_total_matches_booking_list_after_delete[admin]

@@ -18,3 +18,21 @@ def test_created_booking_is_saved_in_db(user_bookings_api, bookings_db):
     assert document["nights"] == 2
     assert document["totalPrice"] == 2 * 80
     assert str(document["ownerId"]) == booking["ownerId"]
+
+
+@pytest.mark.br("BR-09")
+def test_deleted_booking_is_removed_from_db(new_booking, admin_bookings_api, bookings_db):
+    booking_id = new_booking["id"]
+    # Предусловие: документ есть — значит, смотрим в базу нужной сборки.
+    assert bookings_db.find_by_id(booking_id) is not None, (
+        f"Booking {booking_id} is not in MongoDB before DELETE"
+    )
+
+    response = admin_bookings_api.delete(booking_id)
+
+    assert response.status_code == 204, response.text
+    # BR-09: удаление физическое — документа в базе нет, а не пометка deleted.
+    document = bookings_db.find_by_id(booking_id)
+    assert document is None, (
+        f"Booking {booking_id} is still in MongoDB after DELETE -> 204: {document}"
+    )
