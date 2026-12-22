@@ -27,13 +27,22 @@
 бронь внутри окна (не больше 32 ночей от его начала) заканчивается
 не позже начала следующего окна. Пересечения возможны только внутри одной
 ячейки, то есть только те, что тест создал намеренно.
+
+Слоты в конкретном номере (room_slot, rooms_slot, category_slot) — та же
+сетка, но ряды с отрицательными индексами: ряд −k начинается с базы − 32·k
+дней, номер — любой из 1…50 (deluxe 31–45, suite 46–50 тоже). next_slot
+и reserve_window берут только ряды ≥ 0, поэтому с ними пересечений нет.
+У каждого номера свой счётчик рядов вниз: ячейка (ряд, номер) тоже выдаётся
+один раз. Ряд −30 начинается не раньше чем через 40 дней: даты в будущем.
 """
 
 import random
 import uuid
 from datetime import date, timedelta
 
-ROOMS = range(1, 31)  # номера 1…30 — категория standard
+from data.rooms import CATEGORIES, category_of
+
+ROOMS = CATEGORIES["standard"].rooms  # номера 1…30 — категория standard
 WINDOW_DAYS = 32  # длина окна дат: больше максимума в 30 ночей
 
 # Один раз за прогон: случайная база сетки.
@@ -60,6 +69,31 @@ class _SlotGrid:
 _grid = _SlotGrid()
 
 
+class _RoomRows:
+    """Ряды −1, −2, … для слотов в заданных номерах; ячейка — один раз."""
+
+    MAX_ROWS = 30  # база ≥ сегодня + 1000 дней: ряд −30 ещё в будущем
+
+    def __init__(self):
+        self._used = {}  # номер → сколько отрицательных рядов уже выдано
+
+    def used(self, room_number):
+        return self._used.get(room_number, 0)
+
+    def take(self, room_numbers):
+        """Общий свободный ряд для всех номеров: начало окна."""
+        for room_number in room_numbers:
+            category_of(room_number)  # номер вне 1…50 — ошибка теста
+        depth = max(self.used(room) for room in room_numbers) + 1
+        assert depth <= self.MAX_ROWS, f"No free rows left for rooms {room_numbers}"
+        for room_number in room_numbers:
+            self._used[room_number] = depth
+        return _BASE_DATE - timedelta(days=depth * WINDOW_DAYS)
+
+
+_room_rows = _RoomRows()
+
+
 def next_slot(nights=2):
     """Свободный слот: (roomNumber, checkIn, checkOut) в формате ISO.
 
@@ -83,6 +117,30 @@ def reserve_window(rooms=1):
     return _grid.take(rooms)
 
 
+def rooms_slot(room_numbers, nights=2):
+    """Одни даты, свободные сразу во всех номерах: (checkIn, checkOut) ISO.
+
+    Нужен, чтобы перенести бронь в другой номер (PATCH / PUT) на те же даты.
+    """
+    assert 0 <= nights <= WINDOW_DAYS, (
+        f"nights={nights} does not fit into a {WINDOW_DAYS}-day window"
+    )
+    window_start = _room_rows.take(list(room_numbers))
+    return window_start.isoformat(), (window_start + timedelta(days=nights)).isoformat()
+
+
+def room_slot(room_number, nights=2):
+    """Свободный слот в заданном номере: (roomNumber, checkIn, checkOut) ISO."""
+    return room_number, *rooms_slot([room_number], nights)
+
+
+def category_slot(category, nights=2):
+    """Свободный слот в номере категории; номера категории берутся по кругу."""
+    rooms = CATEGORIES[category].rooms
+    room_number = min(rooms, key=lambda room: (_room_rows.used(room), room))
+    return room_slot(room_number, nights)
+
+
 def window_period(window_start, first_day, last_day):
     """Период [первый день, последний день) по смещениям от начала окна: (checkIn, checkOut) ISO."""
     assert 0 <= first_day <= last_day <= WINDOW_DAYS, (
@@ -91,6 +149,11 @@ def window_period(window_start, first_day, last_day):
     check_in = window_start + timedelta(days=first_day)
     check_out = window_start + timedelta(days=last_day)
     return check_in.isoformat(), check_out.isoformat()
+
+
+def shift_date(iso_date, days):
+    """Дата ISO + days дней (ISO)."""
+    return (date.fromisoformat(iso_date) + timedelta(days=days)).isoformat()
 
 
 def booking_payload_at(room_number, check_in, check_out):
