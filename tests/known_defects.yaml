@@ -15,7 +15,11 @@
 #   contract — нарушения контракта, которые вызывает дефект: выражение или список по
 #              тексту нарушения — «Contract <операция>: <суть>» и на следующей строке
 #              «<METHOD> <URL> -> <статус>» (тело ответа в текст не входит);
-#   tests    — node id тестов вместе с параметрами.
+#   tests    — node id тестов: точный, с [параметрами], — один случай; без параметров —
+#              все параметры теста (функция целиком). Целиком вносим только функцию, у
+#              которой ВСЕ параметры падают по этой причине: прошедший параметр даст
+#              «looks fixed», чужая причина — «failure is different». Тест может быть в
+#              записи целиком, а отдельный его параметр — точным id в другой записи.
 # match и contract необязательны по отдельности, но хотя бы одно поле нужно.
 #
 # Тест из записи — xfailed, только если
@@ -73,6 +77,20 @@
     - tests/test_booking_validation.py::test_invalid_field_is_rejected[roomNumber-51]
     - tests/test_booking_validation.py::test_invalid_field_is_rejected[guests-3]
     - tests/test_booking_validation.py::test_booking_length_boundaries[31-400]
+    # test_booking_fields.py: функции отказов целиком (каждый параметр — 400 с {"message": ...}).
+    # PUT / PATCH на 3.1.0-rc отвечают по ErrorResponse — дефект только у POST.
+    - tests/test_booking_fields.py::test_room_number_of_wrong_type_is_rejected
+    - tests/test_booking_fields.py::test_check_out_before_check_in_is_rejected
+    - tests/test_booking_fields.py::test_impossible_date_is_rejected
+    - tests/test_booking_fields.py::test_wrong_date_format_is_rejected
+    - tests/test_booking_fields.py::test_check_in_yesterday_is_rejected
+    - tests/test_booking_fields.py::test_guests_of_wrong_value_is_rejected
+    - tests/test_booking_fields.py::test_guests_over_capacity_are_rejected
+    - tests/test_booking_fields.py::test_name_of_wrong_length_is_rejected
+    - tests/test_booking_fields.py::test_invalid_email_is_rejected
+    - tests/test_booking_fields.py::test_too_long_notes_are_rejected
+    - tests/test_booking_fields.py::test_missing_required_field_is_rejected
+    - tests/test_booking_fields.py::test_all_missing_fields_are_named
 
 - issue: 3
   title: checkOut == checkIn is accepted (0 nights)

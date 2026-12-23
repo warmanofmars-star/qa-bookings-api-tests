@@ -19,6 +19,10 @@ failed «new contract violation next to known defect #N» со списком н
 На других сборках запись не действует. Выключить реестр: --no-known-defects
 или KNOWN_DEFECTS=off.
 
+tests записи — node id: точный (с [параметрами]) — один случай; без параметров —
+все параметры теста. Тест может быть в одной записи целиком, а отдельный его
+параметр — точным id в другой.
+
 Подключается из tests/conftest.py (pytest_plugins).
 """
 
@@ -157,6 +161,11 @@ def fetch_build_version(base_url):
     return version
 
 
+def base_id(node_id):
+    """node id без [параметров]: tests/a.py::test_x[1-2] → tests/a.py::test_x."""
+    return node_id.split("[", 1)[0]
+
+
 def failure_text(call):
     """Текст для match — только первичная причина падения: исключение фазы call.
 
@@ -208,7 +217,7 @@ class KnownDefectsPlugin:
     def __init__(self, config):
         self.config = config
         self.defects = load_registry()
-        self.by_test = {}  # node id → записи реестра (обычно одна)
+        self.by_test = {}  # node id из реестра (точный или без параметров) → записи
         for defect in self.defects:
             for node_id in defect.tests:
                 self.by_test.setdefault(node_id, []).append(defect)
@@ -217,11 +226,18 @@ class KnownDefectsPlugin:
         self.counts = {defect.issue: Counter() for defect in self.defects}
         self.attention = []  # (node id, пояснение) для сводки: unexpected и fixed
 
+    def defects_of(self, node_id):
+        """Записи теста: по точному id и по id без параметров, без повторов."""
+        found = [*self.by_test.get(node_id, ())]
+        if base_id(node_id) != node_id:
+            found += [d for d in self.by_test.get(base_id(node_id), ()) if d not in found]
+        return found
+
     def active_defects(self, node_id):
         """Записи теста, которые действуют на текущей сборке."""
         if self.version is None:
             return []
-        return [d for d in self.by_test.get(node_id, ()) if self.version in d.builds]
+        return [d for d in self.defects_of(node_id) if self.version in d.builds]
 
     def explained(self, violation):
         """Нарушение объяснено полем contract какой-либо записи, активной на этой сборке."""
@@ -257,8 +273,10 @@ class KnownDefectsPlugin:
         # --lf / --sw пропускают файлы ещё при сборке — по такому запуску не судим.
         if self.config.getoption("lf", False) or self.config.getoption("stepwise", False):
             return
+        # id без параметров есть, если собран хотя бы один параметр теста.
+        collected_bases = {base_id(node_id) for node_id in self.collected}
         for node_id, defects in self.by_test.items():
-            if node_id in self.collected:
+            if node_id in self.collected or node_id in collected_bases:
                 continue
             path = (self.config.rootpath / node_id.split("::")[0]).resolve()
             # Файла нет — запись точно протухла. Файл есть, но собран не целиком
@@ -281,7 +299,7 @@ class KnownDefectsPlugin:
         # (GitHub Actions, без стенда) и запуски без тестов из реестра стенд не трогают.
         if session.config.option.collectonly:
             return
-        if any(item.nodeid in self.by_test for item in session.items):
+        if any(self.defects_of(item.nodeid) for item in session.items):
             self.version = fetch_build_version(BASE_URL)
 
     # --- исход теста -------------------------------------------------------------------
