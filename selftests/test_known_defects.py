@@ -14,6 +14,8 @@ from tests import known_defects
 BUILD = "3.1.0-rc"
 
 # Тестовые «дефекты»: #1 даёт нарушение контракта totalPrice, #12 — утечку (404 → 200).
+# test_leak_cases входит в #12 целиком (id без параметров), а его параметр price — ещё
+# и точным id в #1.
 REGISTRY = r"""
 - issue: 1
   title: totalPrice is a string
@@ -27,6 +29,7 @@ REGISTRY = r"""
     - test_sample.py::test_fixed
     - test_sample.py::test_other_failure
     - test_sample.py::test_own_check_fails
+    - test_sample.py::test_leak_cases[price]
 
 - issue: 12
   title: foreign booking is readable
@@ -35,10 +38,13 @@ REGISTRY = r"""
   match: Expected status 404, got 200
   tests:
     - test_sample.py::test_leak
+    - test_sample.py::test_leak_cases
 """
 
 # Тесты-образцы: ответы поддельные (selftests/fakes.py), проверка контракта отложенная.
 SAMPLE = """
+import pytest
+
 from selftests.fakes import booking_by_id
 from utils.contract import check_response
 
@@ -72,6 +78,18 @@ def test_own_check_fails():
 def test_leak():
     get(totalPrice="160.00")
     assert False, "Expected status 404, got 200"
+
+
+@pytest.mark.parametrize("case", ["first", "second", "other", "fixed", "price"])
+def test_leak_cases(case):
+    if case == "fixed":
+        get()
+        return
+    get(totalPrice="160.00")
+    if case == "other":
+        assert False, "Expected status 201, got 500"
+    if case != "price":
+        assert False, "Expected status 404, got 200"
 """
 
 
@@ -85,7 +103,8 @@ def run(pytester, monkeypatch):
         registry_file.write_text(textwrap.dedent(registry), encoding="utf-8")
         monkeypatch.setattr(known_defects, "REGISTRY_FILE", registry_file)
         monkeypatch.setattr(known_defects, "fetch_build_version", lambda base_url: build)
-        args = [f"test_sample.py::{test}" for test in tests]
+        # Без тестов — файл целиком (как обычный запуск: проверка целостности реестра).
+        args = [f"test_sample.py::{test}" for test in tests] or ["test_sample.py"]
         return pytester.runpytest(*PLUGINS, "-p", "tests.known_defects", "-rxXf", *args)
 
     return run_pytest
@@ -141,6 +160,64 @@ def test_known_violation_does_not_explain_own_check_failure(run):
     result.stdout.fnmatch_lines(
         ["*expected known defect #1, but the failure is different — investigate*"]
     )
+
+
+def test_id_without_params_covers_every_param(run):
+    result = run("test_leak_cases[first]", "test_leak_cases[second]")
+    result.assert_outcomes(xfailed=2)
+    result.stdout.fnmatch_lines(
+        [
+            "XFAIL *test_leak_cases[[]first[]] - known defect #12: *",
+            "XFAIL *test_leak_cases[[]second[]] - known defect #12: *",
+        ]
+    )
+
+
+def test_param_with_other_cause_stays_failed(run):
+    result = run("test_leak_cases[first]", "test_leak_cases[other]")
+    result.assert_outcomes(xfailed=1, failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "*expected known defect #12, but the failure is different — investigate*",
+            "  test_sample.py::test_leak_cases[[]other[]]: expected known defect #12, *",
+        ]
+    )
+
+
+def test_passed_param_looks_fixed(run):
+    result = run("test_leak_cases[fixed]")
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["#12 looks fixed on 3.1.0-rc: test passed — close the issue *"])
+
+
+def test_exact_param_id_works_next_to_whole_test_entry(run):
+    # price — в #12 целиком и в #1 точным id; падает только на контракте — это #1.
+    result = run("test_leak_cases[price]")
+    result.assert_outcomes(xfailed=1)
+    result.stdout.fnmatch_lines(["XFAIL *test_leak_cases[[]price[]] - known defect #1: *"])
+    assert "known defect #12" not in result.stdout.str()
+
+
+def test_unknown_registry_ids_are_reported(run):
+    registry = REGISTRY + textwrap.dedent(
+        """
+        - issue: 30
+          title: stale entries
+          url: https://example.com/issues/30
+          builds: ["3.1.0-rc"]
+          match: never
+          tests:
+            - test_sample.py::test_missing
+            - test_sample.py::test_leak_cases[missing]
+        """
+    )
+    result = run(registry=registry)
+    output = result.stdout.str()
+    for node_id in ("test_sample.py::test_missing", "test_sample.py::test_leak_cases[missing]"):
+        assert f"{node_id} (#30) is not among collected tests" in output, output
+    # Собранные тесты, целиком и точным id, предупреждений не дают.
+    assert "test_sample.py::test_leak_cases (#12) is not among" not in output
+    assert "test_sample.py::test_leak_cases[price] (#1) is not among" not in output
 
 
 def test_registry_is_not_applied_to_other_builds(run):

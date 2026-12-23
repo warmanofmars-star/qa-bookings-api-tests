@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 import requests
 from pymongo import MongoClient
@@ -200,22 +202,59 @@ def booking_in_status(user_bookings_api, admin_bookings_api):
     return make
 
 
-@pytest.fixture
-def db_name(base_url):
-    """Имя базы той сборки, которую тестируем: из GET /api/info."""
+def server_info(base_url, what):
+    """Тело GET /api/info; what — что из него нужно, для понятной ошибки."""
     url = f"{base_url}/api/info"
     try:
         response = requests.get(url, timeout=10)
     except requests.RequestException as error:
         raise RuntimeError(
-            f"Cannot get database name: {url} is unavailable ({type(error).__name__})"
+            f"Cannot get {what}: {url} is unavailable ({type(error).__name__})"
         ) from None
     assert response.status_code == 200, (
-        f"Cannot get database name: {url} -> {response.status_code} {response.text}"
+        f"Cannot get {what}: {url} -> {response.status_code} {response.text}"
     )
-    database = response.json().get("database")
-    assert database, f"Cannot get database name: no 'database' in {url}"
+    return response.json()
+
+
+@pytest.fixture
+def db_name(base_url):
+    """Имя базы той сборки, которую тестируем: из GET /api/info."""
+    database = server_info(base_url, "database name").get("database")
+    assert database, f"Cannot get database name: no 'database' in {base_url}/api/info"
     return database
+
+
+@pytest.fixture
+def server_today(base_url):
+    """Дата сервера (UTC) из GET /api/info.
+
+    BR-02 сравнивает checkIn с ней, а не с локальными часами.
+    """
+    today = server_info(base_url, "server date").get("today")
+    assert today, f"Cannot get server date: no 'today' in {base_url}/api/info"
+    return date.fromisoformat(today)
+
+
+@pytest.fixture
+def free_room(base_url):
+    """Фабрика: номер категории, свободный на [checkIn, checkOut), по GET /api/rooms/availability.
+
+    Для дат вне сетки слотов (data/builders.py): сегодня, 29 февраля. На рабочем
+    стенде там могут быть учебные брони. Контракт не проверяем — это подготовка.
+    """
+    api = RoomsApi(base_url, check_contract=False)
+
+    def find(check_in, check_out, category="standard"):
+        response = api.availability(checkIn=check_in, checkOut=check_out, category=category)
+        assert response.status_code == 200, (
+            f"Cannot find a free room for [{check_in}, {check_out}): {response.text}"
+        )
+        rooms = [item["number"] for item in response.json()["items"]]
+        assert rooms, f"No free {category} room for [{check_in}, {check_out})"
+        return rooms[0]
+
+    return find
 
 
 @pytest.fixture(scope="session")
