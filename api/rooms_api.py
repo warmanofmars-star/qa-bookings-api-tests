@@ -4,12 +4,15 @@ from utils.contract import check_response
 
 
 class RoomsApi:
-    def __init__(self, base_url, check_contract=True):
+    def __init__(self, base_url, token=None, check_contract=True):
         """Публичные эндпоинты номеров: токен не нужен.
 
+        token — только для проверки, что с токеном ответ тот же (матрица доступа);
+        token=None — заголовок Authorization не отправляется.
         check_contract=True — каждый ответ проверяется по openapi.yaml (отложенно).
         """
         self.base_url = base_url
+        self.headers = {"Authorization": f"Bearer {token}"} if token else {}
         self.check_contract = check_contract
 
     def _check(self, response, path, method):
@@ -21,9 +24,21 @@ class RoomsApi:
             check_response(response, path, method)
         return response
 
+    def _get(self, path, params=None):
+        url = f"{self.base_url}{path}"
+        return requests.get(url, params=params, headers=self.headers, timeout=10)
+
+    def list(self, **params):
+        """Все номера; params — фильтры (category, minCapacity, maxPrice)."""
+        return self._check(self._get("/api/rooms", params), "/api/rooms", "get")
+
+    def get(self, number):
+        """Один номер; number подставляется в путь как есть (можно строку: "abc")."""
+        response = self._get(f"/api/rooms/{number}")
+        return self._check(response, "/api/rooms/{number}", "get")
+
     def availability(self, **params):
         """Свободные номера на период; params — query-параметры
         (checkIn, checkOut, guests, category)."""
-        url = f"{self.base_url}/api/rooms/availability"
-        response = requests.get(url, params=params, timeout=10)
+        response = self._get("/api/rooms/availability", params)
         return self._check(response, "/api/rooms/availability", "get")
