@@ -141,6 +141,14 @@ def category_slot(category, nights=2):
     return room_slot(room_number, nights)
 
 
+def category_rooms_slot(category, count=2, nights=2):
+    """count номеров одной категории с общими свободными датами: ([номера], checkIn, checkOut)."""
+    rooms = CATEGORIES[category].rooms
+    chosen = sorted(sorted(rooms, key=lambda room: (_room_rows.used(room), room))[:count])
+    assert len(chosen) == count, f"Category {category} has fewer than {count} rooms"
+    return chosen, *rooms_slot(chosen, nights)
+
+
 def window_period(window_start, first_day, last_day):
     """Период [первый день, последний день) по смещениям от начала окна: (checkIn, checkOut) ISO."""
     assert 0 <= first_day <= last_day <= WINDOW_DAYS, (

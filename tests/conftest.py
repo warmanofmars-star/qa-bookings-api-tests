@@ -53,6 +53,13 @@ def admin_token(auth_api):
     return get_token(auth_api, ADMIN)
 
 
+@pytest.fixture
+def token_of(request):
+    """Токен по имени: anna (user), mark (второй user), admin; вход — только для нужного."""
+    fixtures = {"anna": "user_token", "mark": "other_user_token", "admin": "admin_token"}
+    return lambda viewer: request.getfixturevalue(fixtures[viewer])
+
+
 # Клиенты user / mark / admin сами регистрируют созданные брони
 # в bookings_to_delete — уборка после теста без ручного append.
 @pytest.fixture

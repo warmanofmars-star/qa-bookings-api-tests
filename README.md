@@ -29,6 +29,7 @@ PyCharm: File → Open → эта папка; интерпретатор про�
 | все тесты | `python -m pytest` |
 | один файл | `python -m pytest tests/test_auth.py` |
 | один тест | `python -m pytest tests/test_auth.py::test_admin_login_success` |
+| smoke: стенд жив, та ли сборка (`/health`, `/ready`, `/api/info`) | `python -m pytest -m smoke` |
 | тесты механизма проверок (без стенда) | `python -m pytest selftests` |
 
 `python -m pytest` запускает только API-тесты из `tests/`. Папка `selftests/` проверяет сам механизм: проверку контракта, отложенную проверку и реестр известных дефектов. Стенд и сеть им не нужны.
