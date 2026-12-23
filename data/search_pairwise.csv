@@ -1,0 +1,60 @@
+# Pairwise-таблица для tests/test_search.py::test_search_pairwise (REQUIREMENTS §6, BR-08).
+# Факторы и значения — data/search_pairwise.py (FACTORS); полноту покрытия пар и силу
+# строк проверяет selftests/test_search_pairwise.py.
+#
+# Как получена.
+# 1) Строки: allpairspy 2.5.1 (AllPairs), во временном venv вне проекта — в requirements
+#    не входит. Факторы переданы по убыванию числа значений (sort 9, status 4, paging 3,
+#    остальные по 2), затем строки переставлены в порядок столбцов. Лишних строк нет:
+#    36 = 9 × 4 (sort × status), каждая пара sort/status встречается ровно один раз.
+# 2) Свободные клетки перезаполнены одноразовым скриптом вне проекта: столбцы sort и
+#    status не менялись, остальные клетки — имитация отжига (random.Random(20261223),
+#    60 000 шагов, одна клетка за шаг). Цель: все пары покрыты; как можно больше строк
+#    находят 2+ брони; строки с limit 2 находят 3+ (страниц больше одной), особенно
+#    2/last; у каждого значения sort не меньше 3 строк с 2+ бронями. Число броней
+#    считала модель utils/search_model.py по набору data/search_set.planned_set.
+#    Итог: 34 строки из 36 находят 2+ брони; 27 строк с limit 2 находят 3+, из них 18 — 2/last.
+#    Без перезаполнения свободные клетки были заняты самыми строгими фильтрами:
+#    21 строка находила одну бронь.
+#
+# Значения: none — параметр не передаётся; tag / TAG — метка набора как есть /
+# в другом регистре (swapcase); set — номер data.search_set.ROOM; boundary —
+# checkIn брони FROM_INDEX / TO_INDEX; paging: default — без page и limit,
+# 2/1 — limit 2 page 1, 2/last — limit 2, последняя страница по модели.
+viewer,name,status,roomNumber,checkInFrom,checkInTo,sort,paging
+anna,tag,none,set,boundary,boundary,none,2/last
+admin,tag,pending,none,boundary,none,checkIn,2/last
+anna,tag,confirmed,none,none,boundary,-checkIn,default
+anna,TAG,cancelled,none,none,none,createdAt,default
+admin,TAG,cancelled,none,none,none,-createdAt,2/1
+admin,TAG,confirmed,set,boundary,boundary,totalPrice,default
+anna,tag,pending,none,boundary,none,-totalPrice,2/last
+anna,TAG,none,none,boundary,none,name,2/1
+anna,TAG,none,set,none,none,-name,default
+admin,TAG,pending,none,boundary,none,-name,2/last
+admin,tag,pending,set,none,boundary,name,default
+admin,tag,confirmed,none,none,none,-totalPrice,2/last
+admin,TAG,cancelled,none,none,boundary,totalPrice,2/last
+admin,TAG,pending,none,none,boundary,-createdAt,2/last
+anna,tag,pending,none,none,none,createdAt,2/last
+admin,tag,cancelled,none,none,none,-checkIn,2/last
+admin,TAG,cancelled,none,boundary,none,checkIn,default
+admin,tag,cancelled,none,none,boundary,none,2/1
+admin,tag,pending,none,boundary,none,totalPrice,2/last
+admin,TAG,cancelled,set,none,none,-totalPrice,default
+admin,tag,pending,none,none,boundary,none,2/last
+admin,TAG,confirmed,none,none,boundary,checkIn,2/1
+anna,TAG,pending,none,boundary,none,-checkIn,2/1
+admin,TAG,confirmed,none,none,boundary,createdAt,2/1
+admin,tag,confirmed,none,none,none,-createdAt,2/last
+admin,TAG,cancelled,none,none,none,name,2/last
+admin,TAG,cancelled,none,none,boundary,-name,2/last
+anna,TAG,none,set,none,none,totalPrice,2/1
+admin,tag,confirmed,none,none,none,-name,2/1
+admin,tag,confirmed,none,none,none,name,2/last
+anna,TAG,none,set,boundary,none,-createdAt,default
+anna,tag,none,set,boundary,boundary,createdAt,2/last
+admin,tag,none,set,boundary,none,-checkIn,2/last
+anna,TAG,none,set,boundary,none,checkIn,2/last
+admin,TAG,confirmed,set,boundary,none,none,default
+anna,TAG,none,set,boundary,boundary,-totalPrice,2/1
