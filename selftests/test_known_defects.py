@@ -80,6 +80,14 @@ def test_leak():
     assert False, "Expected status 404, got 200"
 
 
+def test_login_defect():
+    assert False, "Expected status 400, got 401"
+
+
+def test_login_fixed():
+    pass
+
+
 @pytest.mark.parametrize("case", ["first", "second", "other", "fixed", "price"])
 def test_leak_cases(case):
     if case == "fixed":
@@ -250,3 +258,111 @@ def test_broken_registry_stops_the_run(run, registry, error):
     result = run("test_fixed", registry=registry)
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     assert error in result.stderr.str()
+
+
+# Запись на две сборки (как #26: 3.0.0 и 3.1.0-rc) рядом с записями только для rc.
+BOTH_BUILDS = REGISTRY + textwrap.dedent(
+    """
+    - issue: 26
+      title: login answers 401 instead of 400
+      url: https://example.com/issues/26
+      builds: ["3.0.0", "3.1.0-rc"]
+      match: Expected status 400, got 401
+      tests:
+        - test_sample.py::test_login_defect
+        - test_sample.py::test_login_fixed
+    """
+)
+
+
+@pytest.mark.parametrize("build", ["3.0.0", "3.1.0-rc"])
+def test_entry_for_two_builds_is_applied_on_each(run, build):
+    result = run("test_login_defect", registry=BOTH_BUILDS, build=build)
+    result.assert_outcomes(xfailed=1)
+    # Сводка реестра печатается раньше короткой сводки pytest.
+    result.stdout.fnmatch_lines(
+        [f"*known defects on {build}*", "#26 * 1 * 0 * 0 * 0  login answers 401 instead of 400"]
+    )
+    result.stdout.fnmatch_lines(["XFAIL *test_login_defect - known defect #26: *"])
+
+
+def test_stable_build_applies_only_its_entries(run):
+    # На 3.0.0 действует только #26: тест записи #1 (только rc) — обычный исход.
+    result = run("test_login_defect", "test_price_contract", registry=BOTH_BUILDS, build="3.0.0")
+    result.assert_outcomes(xfailed=1, failed=1)
+    output = result.stdout.str()
+    summary = output.split(" known defects on 3.0.0 ")[1]
+    assert "#26" in summary and "#1 " not in summary and "#12" not in summary, summary
+    assert "known defect #1" not in output
+
+
+def test_entry_for_two_builds_looks_fixed_on_stable(run):
+    result = run("test_login_fixed", registry=BOTH_BUILDS, build="3.0.0")
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["#26 looks fixed on 3.0.0: test passed — close the issue *"])
+
+
+def test_build_outside_every_entry_is_not_applied(run):
+    result = run("test_login_defect", registry=BOTH_BUILDS, build="3.2.0")
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["known defects: no entries for build 3.2.0, registry not applied"])
+
+
+# --- Шаблон настоящей записи #26 (tests/known_defects.yaml) ---------------------------
+
+LOGIN = "POST http://localhost:8080/api/auth/login"
+INVALID = (
+    '{"error":{"code":"INVALID_CREDENTIALS",'
+    '"message":"Email or password is incorrect","details":[]}}'
+)
+
+
+def failure(expected, request_line, status, body):
+    """Текст падения assert_error, как его видит реестр."""
+    return (
+        f"Expected status {expected}.\n{request_line} -> {status}\n"
+        f"Body: {body}\nassert {status} == {expected}"
+    )
+
+
+def entry_26():
+    return next(d for d in known_defects.load_registry() if d.issue == 26)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        failure(400, LOGIN, 401, INVALID),
+        failure(400, "POST http://api:3000/api/auth/login", 401, INVALID.replace(":", ": ")),
+    ],
+    ids=["compact", "spaced-json"],
+)
+def test_entry_26_matches_its_failure(text):
+    assert entry_26().matches(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        failure(400, LOGIN, 403, INVALID.replace("INVALID_CREDENTIALS", "FORBIDDEN")),
+        failure(400, LOGIN, 403, INVALID),
+        failure(400, LOGIN, 401, INVALID.replace("INVALID_CREDENTIALS", "UNAUTHORIZED")),
+        failure(400, LOGIN, 401, INVALID.replace("INVALID_CREDENTIALS", "INVALID_CREDENTIALS_X")),
+        failure(400, "POST http://localhost:8080/api/auth/register", 401, INVALID),
+        failure(400, "GET http://localhost:8080/api/auth/login", 401, INVALID),
+        failure(409, LOGIN, 401, INVALID),
+        f"Fields ['email'] are not in error.details (got []).\n{LOGIN} -> 400\nBody: {INVALID}",
+    ],
+    ids=[
+        "403",
+        "403-same-code",
+        "other-code",
+        "longer-code",
+        "register",
+        "get",
+        "expected-409",
+        "400",
+    ],
+)
+def test_entry_26_does_not_match_other_failures(text):
+    assert not entry_26().matches(text)

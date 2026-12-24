@@ -1,16 +1,18 @@
+from dataclasses import dataclass
 from datetime import date
 
 import pytest
 import requests
 from pymongo import MongoClient
 
-from api.auth_api import AuthApi
+from api.auth_api import AuthApi, CreatedUsers
 from api.bookings_api import BookingsApi, CreatedIds
 from api.rooms_api import RoomsApi
 from api.statistics_api import StatisticsApi
 from config import ADMIN, BASE_URL, MONGO_URL, OTHER_USER, USER
-from data.builders import booking_payload
+from data.builders import booking_payload, user_payload
 from db.bookings_db import BookingsDb
+from db.users_db import UnsafeDelete, UsersDb
 
 # Отложенная проверка контракта (tests/contract_check.py) и реестр известных
 # дефектов (tests/known_defects.yaml): знакомые падения → xfailed.
@@ -277,3 +279,116 @@ def mongo_client():
 def bookings_db(mongo_client, db_name):
     """Коллекция bookings в базе тестируемой сборки."""
     return BookingsDb(mongo_client[db_name])
+
+
+@pytest.fixture
+def users_db(mongo_client, db_name):
+    """Коллекция users в базе тестируемой сборки."""
+    return UsersDb(mongo_client[db_name])
+
+
+def _own_bookings(base_url, user):
+    """id всех броней пользователя по GET /api/bookings от его имени (все страницы)."""
+    response = AuthApi(base_url, check_contract=False).login(
+        {"email": user.email, "password": user.password}
+    )
+    if response.status_code != 200:
+        raise AssertionError(f"login {response.status_code} {response.text}")
+    api = BookingsApi(base_url, response.json()["accessToken"], check_contract=False)
+    ids, page = [], 1
+    while True:
+        response = api.list(page=page, limit=100)
+        if response.status_code != 200:
+            raise AssertionError(f"list {response.status_code} {response.text}")
+        body = response.json()
+        # Только брони этого владельца: чужую бронь уборка не тронет даже при утечке.
+        ids += [item["id"] for item in body["items"] if item.get("ownerId") == user.id]
+        if page >= body["totalPages"]:
+            return ids
+        page += 1
+
+
+def _cleanup_user(base_url, cleanup_api, users_db, label, user):
+    """Брони пользователя через API (admin), затем сам пользователь из MongoDB.
+
+    Возвращает список проблем; при проблеме с бронями пользователь не удаляется,
+    чтобы не оставить броней без владельца.
+    """
+    problems = []
+    for booking_id in user.bookings:
+        response = cleanup_api.delete(booking_id)
+        if response.status_code != 204:
+            problems.append(f"booking {booking_id}: {response.status_code} {response.text}")
+    if isinstance(user.password, str) and isinstance(user.email, str):
+        try:
+            for booking_id in _own_bookings(base_url, user):
+                response = cleanup_api.delete(booking_id)
+                if response.status_code != 204:
+                    problems.append(f"booking {booking_id}: {response.status_code}")
+        except AssertionError as error:
+            problems.append(f"cannot list bookings of user {user.id}: {error}")
+    if problems:
+        return [f"user {user.id} is kept: {problem}" for problem in problems]
+    try:
+        users_db.delete_test_user(user.id, label)
+    except UnsafeDelete as error:
+        return [f"user {user.id} is not deleted: {error}"]
+    return []
+
+
+@pytest.fixture
+def created_users(base_url, cleanup_bookings_api, users_db):
+    """Реестр пользователей теста (id из ответа 201) и их броней.
+
+    После теста, в том числе упавшего: брони каждого пользователя удаляет admin
+    через API, потом пользователь удаляется из MongoDB по точному _id
+    (защита — db/users_db.py).
+    """
+    registry = CreatedUsers()
+    yield registry
+    problems = []
+    for user in registry:
+        problems += _cleanup_user(base_url, cleanup_bookings_api, users_db, registry.label, user)
+    assert not problems, "User cleanup failed:\n" + "\n".join(problems)
+
+
+@pytest.fixture
+def register_api(base_url, created_users):
+    """Клиент auth с реестром: каждый 201 на регистрацию попадает в уборку."""
+    return AuthApi(base_url, created_users=created_users)
+
+
+@dataclass
+class NewUser:
+    """Зарегистрированный и вошедший пользователь теста."""
+
+    id: str
+    email: str
+    password: str
+    name: str
+    token: str
+    bookings_api: BookingsApi
+
+
+@pytest.fixture
+def new_user(base_url, created_users):
+    """Фабрика: новый пользователь (role user) с токеном и клиентом броней.
+
+    Подготовка: контракт register / login здесь не проверяется — это делают
+    тесты регистрации. Брони клиента bookings_api убирает реестр пользователей.
+    """
+    api = AuthApi(base_url, check_contract=False, created_users=created_users)
+
+    def make():
+        payload = user_payload(created_users)
+        response = api.register(payload)
+        assert response.status_code == 201, f"Cannot register a user: {response.text}"
+        user_id = response.json()["id"]
+        user = created_users.get(user_id)
+        token = get_token(api, payload)
+        bookings_api = BookingsApi(base_url, token, created_ids=user.bookings)
+        return NewUser(
+            user_id, payload["email"], payload["password"], payload["name"], token, bookings_api
+        )
+
+    return make

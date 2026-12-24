@@ -29,7 +29,7 @@ PyCharm: File → Open → эта папка; интерпретатор про�
 | все тесты | `python -m pytest` |
 | один файл | `python -m pytest tests/test_auth.py` |
 | один тест | `python -m pytest tests/test_auth.py::test_admin_login_success` |
-| smoke: стенд жив, та ли сборка (`/health`, `/ready`, `/api/info`) | `python -m pytest -m smoke` |
+| smoke: стенд жив, версия и тип сборки не противоречат друг другу (`/health`, `/ready`, `/api/info`) | `python -m pytest -m smoke` |
 | тесты механизма проверок (без стенда) | `python -m pytest selftests` |
 
 `python -m pytest` запускает только API-тесты из `tests/`. Папка `selftests/` проверяет сам механизм: проверку контракта, отложенную проверку и реестр известных дефектов. Стенд и сеть им не нужны.
@@ -51,7 +51,7 @@ PyCharm: File → Open → эта папка; интерпретатор про�
 |---|---|
 | собрать образ (один на обе сборки) | `docker compose -f compose.tests.yaml build tests-stable` |
 | все тесты на 3.0.0 | `docker compose -f compose.tests.yaml run --rm tests-stable` |
-| все тесты на 3.1.0-rc (с реестром известных дефектов) | `docker compose -f compose.tests.yaml run --rm tests-rc` |
+| все тесты на 3.1.0-rc (с реестром известных дефектов; на 3.0.0 он тоже действует) | `docker compose -f compose.tests.yaml run --rm tests-rc` |
 | один файл | `docker compose -f compose.tests.yaml run --rm tests-stable tests/test_auth.py` |
 | отбор по имени | `docker compose -f compose.tests.yaml run --rm tests-rc -k overlap` |
 | rc без реестра | `docker compose -f compose.tests.yaml run --rm tests-rc --no-known-defects` |
@@ -147,9 +147,9 @@ pre-commit install --hook-type pre-commit --hook-type pre-push
 
 Осознанно запушить без тестов (например, правку только документации): `git push --no-verify`.
 
-### Известные дефекты (сборка 3.1.0-rc)
+### Известные дефекты (сборки 3.0.0 и 3.1.0-rc)
 
-На 3.1.0-rc часть тестов падает из-за уже заведённых issue. Реестр `tests/known_defects.yaml` отделяет эти «знакомые» падения от новых. Версию сборки плагин берёт из `GET /api/info`; на 3.0.0 записей нет, и реестр ничего не меняет.
+Часть тестов падает из-за уже заведённых issue: на 3.1.0-rc — много, на 3.0.0 — один (#26, вход с e-mail неверного формата; он же есть и на rc). Реестр `tests/known_defects.yaml` отделяет эти «знакомые» падения от новых. Версию сборки плагин берёт из `GET /api/info`; запись действует только на сборках из её `builds`, на сборке, которой нет ни в одной записи, реестр ничего не меняет.
 
 У записи два вида шаблонов: `match` — первичная причина падения (текст исключения теста), `contract` — нарушения контракта, которые вызывает дефект. Тест становится xfailed, только если причина известна **и** каждое нарушение контракта в тесте объяснено полем `contract` какой-либо записи, действующей на этой сборке. Проверка контракта сообщает все нарушения ответа, а не первое: новое нарушение рядом с известным не теряется.
 

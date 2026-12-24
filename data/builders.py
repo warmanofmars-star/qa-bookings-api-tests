@@ -186,3 +186,14 @@ def replace_payload(booking, **changes):
     """Полное тело PUT из текущей брони; changes заменяют отдельные поля."""
     fields = ("name", "email", "roomNumber", "checkIn", "checkOut", "guests", "notes")
     return {**{field: booking[field] for field in fields}, **changes}
+
+
+def user_payload(created_users, **changes):
+    """Правильное тело POST /api/auth/register: e-mail с меткой теста из реестра."""
+    unique = uuid.uuid4().hex[:8]
+    body = {
+        "email": created_users.email(),
+        "password": f"Secret-{unique}",
+        "name": f"Autotest User {unique}",
+    }
+    return {**body, **changes}
