@@ -1,7 +1,6 @@
 """Служебные адреса — REQUIREMENTS.md §9: /health, /ready, /api/info и спецификация."""
 
-import requests
-
+from api.http_client import send
 from utils.contract import check_response
 
 
@@ -20,7 +19,7 @@ class ServiceApi:
 
     def _get(self, path, contract=True):
         url = f"{self.base_url}{path}"
-        response = requests.get(url, headers=self.headers, timeout=10)
+        response = send("GET", url, headers=self.headers)
         if contract and self.check_contract:
             check_response(response, path, "get")
         return response

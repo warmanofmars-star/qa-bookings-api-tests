@@ -1,8 +1,7 @@
 import time
 from urllib.parse import urljoin
 
-import requests
-
+from api.http_client import polling, send
 from utils.contract import check_response, describe_response
 
 # Ожидание готовности отчёта (§7: «через несколько секунд»).
@@ -41,7 +40,7 @@ class ReportsApi:
         """Заказ отчёта; NO_BODY — запрос без тела (значения по умолчанию)."""
         url = f"{self.base_url}/api/reports"
         kwargs = {} if body is NO_BODY else {"json": body}
-        response = requests.post(url, headers=self.headers, timeout=10, **kwargs)
+        response = send("POST", url, headers=self.headers, **kwargs)
         return self._check(response, "/api/reports", "post")
 
     def get(self, report_id):
@@ -50,7 +49,7 @@ class ReportsApi:
 
     def get_url(self, url):
         """Статус по готовому адресу (например, из Location)."""
-        response = requests.get(self.url(url), headers=self.headers, timeout=10)
+        response = send("GET", self.url(url), headers=self.headers)
         return self._check(response, "/api/reports/{id}", "get")
 
     def download(self, report_id):
@@ -59,12 +58,13 @@ class ReportsApi:
 
     def download_url(self, url):
         """Скачивание по готовому адресу (downloadUrl из статуса)."""
-        response = requests.get(self.url(url), headers=self.headers, timeout=10)
+        response = send("GET", self.url(url), headers=self.headers)
         return self._check(response, "/api/reports/{id}/download", "get")
 
     def wait_ready(self, report_id, timeout=READY_TIMEOUT, interval=POLL_INTERVAL):
         """Опрос статуса до ready; тело последнего ответа."""
-        return wait_until_ready(self.get, report_id, timeout, interval)
+        with polling(f"Wait until report {report_id} is ready"):
+            return wait_until_ready(self.get, report_id, timeout, interval)
 
 
 def wait_until_ready(

@@ -1,5 +1,4 @@
-import requests
-
+from api.http_client import send
 from utils.contract import check_response
 
 
@@ -26,7 +25,7 @@ class RoomsApi:
 
     def _get(self, path, params=None):
         url = f"{self.base_url}{path}"
-        return requests.get(url, params=params, headers=self.headers, timeout=10)
+        return send("GET", url, params=params, headers=self.headers)
 
     def list(self, **params):
         """Все номера; params — фильтры (category, minCapacity, maxPrice)."""

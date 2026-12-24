@@ -3,7 +3,7 @@
 import pytest
 from bson import ObjectId
 
-from api import auth_api as auth_module
+from api import http_client
 from api.auth_api import AuthApi, CreatedUsers
 from db.users_db import UnsafeDelete, UsersDb, is_test_email
 from selftests.fakes import response
@@ -139,7 +139,7 @@ def test_registry_takes_id_only_from_201(monkeypatch, status):
     """id из 201 — в реестре до проверки контракта, даже с телом не по схеме."""
     body = {"id": "c" * 24, "unexpected": "field"}
     fake = response(status, body, method="POST", path="/api/auth/register")
-    monkeypatch.setattr(auth_module.requests, "post", lambda *args, **kwargs: fake)
+    monkeypatch.setattr(http_client.requests, "request", lambda *args, **kwargs: fake)
     registry = CreatedUsers(LABEL)
     api = AuthApi("http://stand.invalid", check_contract=False, created_users=registry)
 

@@ -32,7 +32,7 @@ PyCharm: File → Open → эта папка; интерпретатор про�
 | smoke: стенд жив, версия и тип сборки не противоречат друг другу (`/health`, `/ready`, `/api/info`) | `python -m pytest -m smoke` |
 | тесты механизма проверок (без стенда) | `python -m pytest selftests` |
 
-`python -m pytest` запускает только API-тесты из `tests/`. Папка `selftests/` проверяет сам механизм: проверку контракта, отложенную проверку и реестр известных дефектов. Стенд и сеть им не нужны.
+`python -m pytest` запускает только API-тесты из `tests/`. Папка `selftests/` проверяет сам механизм: проверку контракта, отложенную проверку, реестр известных дефектов, отчёт Allure и маскировку секретов. Стенд и сеть им не нужны.
 
 Другой адрес стенда (с части 6 урока):
 
@@ -86,6 +86,45 @@ PyCharm: File → Open → эта папка; интерпретатор про�
 | `no service selected` | запущен `up` без имени сервиса | запускать через `run --rm tests-stable` / `tests-rc` |
 
 Ранняя проверка стенда (`GET /ready`, один раз за прогон) работает и без Docker: при недоступном стенде `python -m pytest` выводит одно сообщение вместо сотни одинаковых ошибок. При `--collect-only` и в `selftests` проверки нет.
+
+## Отчёт Allure
+
+Отчёт создаётся только с ключом `--alluredir`; без него запуск ничего не пишет. Обе сборки складываются в одну папку и видны в одном отчёте. Для просмотра нужны Java и [Allure 2](https://allurereport.org/docs/install/) (команда `allure`).
+
+Команды для PowerShell, из корня проекта с включённым окружением:
+
+```powershell
+# 1. Прогон 3.0.0; --clean-alluredir удаляет прошлые результаты
+python -m pytest --alluredir allure-results --clean-alluredir
+
+# 2. Прогон 3.1.0-rc в ту же папку, уже без --clean-alluredir
+$env:BASE_URL="http://localhost:8082"; python -m pytest --alluredir allure-results; Remove-Item Env:BASE_URL
+
+# 3. Проверка на секреты: 0 — чисто, 1 — найдено, 2 — папки нет или она пуста
+python scripts/scan_report_secrets.py allure-results; $LASTEXITCODE
+
+# 4. Открыть отчёт в браузере (остановить — Ctrl+C)
+allure serve allure-results
+
+# Или собрать в папку и открыть её
+allure generate allure-results -o allure-report --clean; allure open allure-report
+```
+
+`index.html` двойным щелчком не откроется: отчёту нужен веб-сервер, его запускают `allure serve` и `allure open`. Папки `allure-results/` и `allure-report/` не попадают в git и в Docker-образ.
+
+| Где в отчёте | Что там |
+|---|---|
+| Behaviors | правило (`BR-04. No overlapping bookings`, `§8. Authorization`) → тема файла → тест. Тест с двумя правилами виден в обоих |
+| Suites | сборка → файл → тест |
+| Categories | известные дефекты; нарушения контракта; сбои стенда и подготовки; падения тестов |
+| шаги теста | `POST /api/bookings → 201` с вложениями Request и Response; тело длиннее 10 000 символов обрезано с пометкой. Опрос отчёта — один шаг с числом запросов |
+| Set up / Tear down | запросы фикстур: вход, подготовка, уборка |
+
+- **Известный дефект** — `skipped` с причиной и ссылкой на issue. «failure is different», «new contract violation» и «looks fixed» — `failed`, текст реестра в начале сообщения.
+- **Сбой фикстуры** (подготовка, уборка) — `broken`, а не `failed`: проверка теста ни при чём.
+- **Названия правил** — в `data/requirements.py`. Неизвестный номер в `@pytest.mark.br(...)` останавливает запуск с ошибкой.
+- **Повтор прогона** в ту же папку без `--clean-alluredir` виден в отчёте как retry; тесты разных сборок не смешиваются.
+- **Секреты** (токены, `Authorization`, пароли) заменяются на `***` до записи на диск (`utils/masking.py`). В консоли сообщения прежние, поэтому вывод терминала публиковать нельзя. Перед тем как отдать отчёт кому-либо, запустите проверку из шага 3.
 
 ## Jenkins (CI)
 

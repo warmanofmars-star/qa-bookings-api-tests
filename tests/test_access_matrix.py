@@ -9,7 +9,7 @@ owner (anna), other (mark), admin. {id} — свежая бронь anna в ст
 - пара (статус, error.code) — ошибка, проверяется через assert_error (ErrorResponse, BR-11);
 - список пар — допустим любой из ответов (открытый вопрос Q1, см. test_delete_booking).
 
-Маркеры: кейсы 401 — §8 Auth, без BR-маркера; other и admin для броней — BR-08;
+Маркеры: кейсы 401 и GET-me — §8; owner для своих броней — §2; other и admin — BR-08;
 удаление — BR-09; статистика — BR-10. После операций изменения бронь перечитывается
 от имени admin (readback_api): изменилась ли она на самом деле.
 """
@@ -49,8 +49,8 @@ TOKEN = {
     "admin": "admin_token",
 }
 
-# BR-маркеры по ролям (кейсы 401 маркера не получают никогда).
-BOOKING_RULES = {"other": ["BR-08"], "admin": ["BR-08"]}
+# Маркеры по ролям; роль не названа (кейсы 401, GET-me) — §8.
+BOOKING_RULES = {"owner": ["§2"], "other": ["BR-08"], "admin": ["BR-08"]}
 DELETE_RULES = {"owner": ["BR-09"], "other": ["BR-08", "BR-09"], "admin": ["BR-08", "BR-09"]}
 STATISTICS_RULES = {"owner": ["BR-10"], "other": ["BR-10"], "admin": ["BR-10"]}
 
@@ -58,7 +58,7 @@ STATISTICS_RULES = {"owner": ["BR-10"], "other": ["BR-10"], "admin": ["BR-10"]}
 def cases(operation, owner, other, admin, rules=None):
     """Строка матрицы: pytest.param(role, expected) для пяти ролей, id "GET-booking/other".
 
-    anonymous и invalid-token всегда ждут 401; rules — {роль: [BR-маркеры]}.
+    anonymous и invalid-token всегда ждут 401; rules — {роль: [правила]}, по умолчанию §8.
     """
     expected = {
         "anonymous": UNAUTHORIZED,
@@ -73,7 +73,7 @@ def cases(operation, owner, other, admin, rules=None):
             role,
             outcome,
             id=f"{operation}/{role}",
-            marks=[pytest.mark.br(rule) for rule in rules.get(role, [])],
+            marks=[pytest.mark.br(rule) for rule in rules.get(role, ["§8"])],
         )
         for role, outcome in expected.items()
     ]

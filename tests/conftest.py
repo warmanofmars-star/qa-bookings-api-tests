@@ -17,7 +17,13 @@ from db.users_db import UnsafeDelete, UsersDb
 # Отложенная проверка контракта (tests/contract_check.py) и реестр известных
 # дефектов (tests/known_defects.yaml): знакомые падения → xfailed.
 # Ранняя проверка стенда (tests/stand_check.py): недоступен — одна понятная ошибка.
-pytest_plugins = ["tests.contract_check", "tests.known_defects", "tests.stand_check"]
+# Отчёт Allure (tests/allure_report.py): работает только с --alluredir.
+pytest_plugins = [
+    "tests.contract_check",
+    "tests.known_defects",
+    "tests.stand_check",
+    "tests.allure_report",
+]
 
 # Заведомо невалидный Bearer-токен: похож на JWT, но подпись не сходится.
 INVALID_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhdXRvdGVzdCJ9.invalid-signature"

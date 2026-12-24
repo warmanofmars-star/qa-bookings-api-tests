@@ -36,6 +36,8 @@ from utils.report_csv import (
     report_text,
 )
 
+pytestmark = pytest.mark.br("§7")
+
 ACCOUNTS = {"anna": USER, "mark": OTHER_USER, "admin": ADMIN}
 STATUSES = ("pending", "confirmed", "cancelled")
 REPORT_BODY = {"type": "bookings", "format": "csv"}  # пример all из openapi.yaml

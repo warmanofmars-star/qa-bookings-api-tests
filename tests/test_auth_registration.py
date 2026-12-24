@@ -15,6 +15,8 @@ from data.builders import booking_payload, user_payload
 from utils.assertions import assert_error
 from utils.contract import SPEC
 
+pytestmark = pytest.mark.br("§8")
+
 USER_FIELDS = set(SPEC["components"]["schemas"]["User"]["properties"])
 SECRET_KEY_PARTS = ("password", "hash")
 

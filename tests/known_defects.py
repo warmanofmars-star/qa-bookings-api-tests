@@ -84,6 +84,19 @@ class Defect:
         )
 
 
+@dataclass(frozen=True)
+class Verdict:
+    """Решение реестра по тесту — для отчёта Allure (tests/allure_report.py)."""
+
+    kind: str  # xfailed, unexpected, new или fixed — как в итоговой сводке
+    defects: tuple
+    text: str
+
+
+# Есть только у тестов, исход которых разобрал реестр.
+VERDICT = pytest.StashKey[Verdict]()
+
+
 def compile_patterns(value, field, where):
     """match / contract — строка или непустой список строк; каждая — регулярное выражение."""
     patterns = [value] if isinstance(value, str) else value
@@ -304,7 +317,9 @@ class KnownDefectsPlugin:
 
     # --- исход теста -------------------------------------------------------------------
 
-    @pytest.hookimpl(hookwrapper=True)
+    # trylast: обёртка самая внутренняя, отчёт меняется раньше, чем его прочитают
+    # остальные плагины (allure-pytest берёт статус из уже готового отчёта).
+    @pytest.hookimpl(hookwrapper=True, trylast=True)
     def pytest_runtest_makereport(self, item, call):
         outcome = yield
         report = outcome.get_result()
@@ -322,7 +337,7 @@ class KnownDefectsPlugin:
             ]
             report.outcome = "failed"
             report.longrepr = failure_from_message(item, "\n".join(messages))
-            self._count(defects, "fixed", item.nodeid, messages)
+            self._count(defects, "fixed", item, messages)
             return
 
         if not report.failed:
@@ -340,7 +355,7 @@ class KnownDefectsPlugin:
                 for d in defects
             ]
             report.sections.append(("Known defects", "\n".join(messages)))
-            self._count(defects, "unexpected", item.nodeid, messages)
+            self._count(defects, "unexpected", item, messages)
             return
 
         # b) Каждое нарушение контракта в тесте объяснено? Иначе новое нарушение рядом
@@ -358,18 +373,20 @@ class KnownDefectsPlugin:
                 f"of entries active on {self.version}\n{listed}"
             )
             report.sections.append(("Known defects", message))
-            self._count(known, "new", item.nodeid, [message])
+            self._count(known, "new", item, [message])
             return
 
         report.outcome = "skipped"
         report.wasxfail = "; ".join(d.reason for d in known)
+        item.stash[VERDICT] = Verdict("xfailed", tuple(known), report.wasxfail)
         for defect in known:
             self.counts[defect.issue]["xfailed"] += 1
 
-    def _count(self, defects, kind, node_id, messages):
+    def _count(self, defects, kind, item, messages):
+        item.stash[VERDICT] = Verdict(kind, tuple(defects), "\n".join(messages))
         for defect in defects:
             self.counts[defect.issue][kind] += 1
-        self.attention.append((node_id, messages[0].splitlines()[0]))
+        self.attention.append((item.nodeid, messages[0].splitlines()[0]))
 
     # --- итоговая сводка ---------------------------------------------------------------
 
