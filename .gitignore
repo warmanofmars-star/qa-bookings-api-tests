@@ -6,3 +6,6 @@ __pycache__/
 *.pyc
 # Отчёты прогонов (JUnit XML из Docker и локальных запусков)
 reports/
+# Результаты и собранный отчёт Allure
+allure-results/
+allure-report/

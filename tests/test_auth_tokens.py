@@ -16,6 +16,8 @@ from api.bookings_api import BookingsApi
 from utils import jwt_tokens
 from utils.assertions import assert_error
 
+pytestmark = pytest.mark.br("§8")
+
 
 def test_token_is_jwt_with_declared_lifetime(auth_api, new_user):
     user = new_user()

@@ -1,9 +1,8 @@
 import uuid
 from dataclasses import dataclass, field
 
-import requests
-
 from api.bookings_api import CreatedIds
+from api.http_client import send
 from utils.contract import check_response
 
 # Домен e-mail пользователей, которых создают тесты. Уборка удаляет из базы
@@ -82,13 +81,13 @@ class AuthApi:
     def register(self, body):
         """POST /api/auth/register; body отправляется как есть (для негативных тестов)."""
         url = f"{self.base_url}/api/auth/register"
-        response = requests.post(url, json=body, timeout=10)
+        response = send("POST", url, json=body)
         self._register_created(response, body)
         return self._check(response, "/api/auth/register", "post")
 
     def login(self, credentials):
         url = f"{self.base_url}/api/auth/login"
-        response = requests.post(url, json=credentials, timeout=10)
+        response = send("POST", url, json=credentials)
         return self._check(response, "/api/auth/login", "post")
 
     def me(self, token=None, authorization=None):
@@ -101,5 +100,5 @@ class AuthApi:
             headers = {"Authorization": authorization}
         else:
             headers = {"Authorization": f"Bearer {token}"} if token else {}
-        response = requests.get(url, headers=headers, timeout=10)
+        response = send("GET", url, headers=headers)
         return self._check(response, "/api/auth/me", "get")

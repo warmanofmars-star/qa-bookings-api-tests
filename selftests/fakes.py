@@ -12,6 +12,9 @@ PLUGINS = ("-p", "tests.contract_check", "-W", "ignore::pytest.PytestAssertRewri
 # Адрес-заглушка: запросы по нему не отправляются, он нужен только для текста отчёта.
 STAND = "http://stand.invalid"
 
+# Поддельный токен в форме JWT: по нему проверяется маскировка.
+JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzZWxmdGVzdCJ9.c2lnbmF0dXJlLXNlbGZ0ZXN0"
+
 
 def booking(**changes):
     """Корректная бронь по схеме Booking; changes — подмена полей, None — удалить поле."""

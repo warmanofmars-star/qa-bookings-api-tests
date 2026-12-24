@@ -213,6 +213,7 @@ def test_put_without_notes_clears_notes(user_bookings_api, readback_api):
     assert get_booking(readback_api, before["id"])["notes"] == ""
 
 
+@pytest.mark.br("§4")
 def test_patch_of_one_field_keeps_the_others(user_bookings_api, readback_api, stored_booking):
     response = user_bookings_api.update(stored_booking["id"], {"guests": 2})
 

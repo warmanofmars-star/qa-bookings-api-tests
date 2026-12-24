@@ -27,6 +27,8 @@ from utils.assertions import assert_error
 from utils.contract import describe_response
 from utils.search_model import SearchBooking, expected_page, found, page_problems
 
+pytestmark = pytest.mark.br("§6")
+
 ACCOUNTS = {"anna": USER, "mark": OTHER_USER, "admin": ADMIN}
 
 

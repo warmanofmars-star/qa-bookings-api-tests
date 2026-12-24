@@ -1,5 +1,4 @@
-import requests
-
+from api.http_client import send
 from utils.contract import check_response
 
 
@@ -25,5 +24,5 @@ class StatisticsApi:
     def get(self):
         """Статистика броней (BR-10): admin — scope all, user — scope own."""
         url = f"{self.base_url}/api/statistics"
-        response = requests.get(url, headers=self.headers, timeout=10)
+        response = send("GET", url, headers=self.headers)
         return self._check(response, "/api/statistics", "get")

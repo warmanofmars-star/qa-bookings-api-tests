@@ -2,6 +2,8 @@ import pytest
 
 from config import ADMIN, USER
 
+pytestmark = pytest.mark.br("§8")
+
 
 def test_admin_login_success(auth_api):
     response = auth_api.login(ADMIN)
