@@ -6,9 +6,10 @@
 
 - Docker CLI и Compose в контейнере Jenkins, доступ к Docker хоста через `/var/run/docker.sock`.
 - Образы стенда в Docker хоста: `qa-bookings-advanced:3.0.0`, `qa-bookings-advanced:3.1.0-rc` (стадия Prepare проверяет). `mongo:7` при отсутствии скачивается.
-- Плагины: Pipeline, Git, GitHub, JUnit, Credentials Binding.
+- Плагины: Pipeline, Git, GitHub, JUnit, Credentials Binding, **Allure Jenkins Plugin** (`allure-jenkins-plugin`).
+- Инструмент **Allure Commandline** — см. «Отчёт Allure» ниже.
 
-Отчёты: Jenkins работает с Docker хоста, поэтому монтирование `./reports` указывало бы на папку хоста, а не на workspace. Его нет: `ci/run.sh` забирает JUnit XML из контейнера тестов через `docker cp` в `reports/` workspace.
+Отчёты: Jenkins работает с Docker хоста, поэтому монтирование `./reports` указывало бы на папку хоста, а не на workspace. Его нет: `ci/run.sh` забирает JUnit XML и результаты Allure из контейнера тестов через `docker cp` в `reports/` workspace.
 
 ## Доступ к приватному репозиторию
 
@@ -50,6 +51,24 @@ Jenkins доступен на хосте по порту 8081; GitHub до не�
 
 Dev-домен постоянный: Payload URL настраивается один раз и после перезапуска ngrok не меняется. Пока туннель не запущен, вебхуки не доходят (в Recent Deliveries — ошибка); после запуска их можно отправить повторно (Redeliver).
 
+## Отчёт Allure
+
+Настройка один раз на Jenkins (общая для всех job; если отчёт Allure уже строит другая job, всё готово):
+
+1. Manage Jenkins → Plugins → **Allure Jenkins Plugin**.
+2. Manage Jenkins → Tools → **Allure** (Allure Commandline): одна установка, Install automatically, политика версии **Recommended Allure 2**. Allure 3 запускается на Node.js, которому нужна библиотека `libatomic1`; в образе Jenkins её нет.
+
+`Jenkinsfile` не называет ни имя, ни версию инструмента: плагин берёт установку из Tools.
+
+Как строится отчёт (стадия Allure report, выполняется и при упавших тестах):
+
+1. `ci/run.sh report` складывает `reports/allure-results-stable/` и `reports/allure-results-rc/` в `reports/allure-results/`. Есть результаты только одной сборки — отчёт будет по ней.
+2. Та же команда ищет секреты (`scripts/scan_report_secrets.py` в образе тестов, без сети). В логе — файл и вид секрета, без значения.
+3. Плагин публикует только проверенную папку. Ссылка **Allure Report** — на странице сборки; в блоке Environment — обе сборки стенда и `ci.build` (имя job и номер сборки Jenkins).
+4. В `post` папки результатов и `allure-report` удаляются из workspace: отчёт уже лежит в папке сборки.
+
+Отчёт хранится у последних **10** сборок (`artifactNumToKeepStr`), сами сборки с логом и JUnit — у последних 30. Наружу отчёт не публикуется: его видят только пользователи этого Jenkins.
+
 ## Стадии и статусы
 
 | Стадия | Команда | Если не прошла |
@@ -59,15 +78,27 @@ Dev-домен постоянный: Payload URL настраивается од
 | Selftests | `ci/run.sh selftests`: тесты механизма, без сети | FAILURE, следующие стадии выполняются |
 | Stable 3.0.0 (gate) | `ci/run.sh stable` (с реестром известных дефектов: на 3.0.0 — #26, xfailed не роняет gate) | FAILURE, RC выполняется |
 | RC 3.1.0-rc | `ci/run.sh rc` (с реестром известных дефектов) | код 1 → UNSTABLE, код 2 → FAILURE |
-| post always | `ci/run.sh down` | только предупреждение в логе |
+| Allure report | `ci/run.sh report`, затем шаг `allure` | результатов нет → только сообщение; секреты, сбой проверки или плагина → FAILURE, отчёта нет |
+| post always | `ci/run.sh down`, удаление папок Allure из workspace | только предупреждение в логе |
 
-Коды `ci/run.sh`:
+Коды `ci/run.sh selftests` / `stable` / `rc`:
 
 | Код | Значение |
 |---|---|
 | 0 | все тесты прошли |
 | 1 | тесты шли, есть упавшие: свежий отчёт получен, тестов в нём больше 0 |
 | 2 | сбой инфраструктуры: нет образа, стенд не поднялся, нет отчёта, другой код pytest (4 — стенд недоступен) |
+
+Нет результатов Allure после прогона — предупреждение в логе, код тестов прежний.
+
+Коды `ci/run.sh report`:
+
+| Код | Значение |
+|---|---|
+| 0 | секретов нет, `reports/allure-results/` можно публиковать |
+| 1 | найдены секреты; общая папка удалена |
+| 2 | проверка не выполнена (нет образа тестов, сбой Docker, проверены не все файлы); общая папка удалена |
+| 3 | результатов Allure нет ни у одной сборки |
 
 Итоговый статус сборки — худший из стадий. Причины пишутся в лог (`ПРИЧИНА: …`) и в описание сборки. Плагин JUnit статус не меняет (`skipMarkingBuildUnstable: true`), его задача — показать тесты.
 
@@ -87,4 +118,10 @@ Dev-домен постоянный: Payload URL настраивается од
 | `Couldn't find any revision to build` / `Authentication failed` | нет доступа к репозиторию | credentials `github-qa-bookings`, срок и права токена, Branch Specifier |
 | вебхук: `404` или нет сборки после push | неверный Payload URL или туннель ngrok не запущен | URL `https://<домен>.ngrok-free.dev/github-webhook/`; туннель запущен (`ngrok http 8081 --url …`); триггер в job, первая сборка вручную |
 | `Scripts not permitted to use method …` | песочница Groovy | Manage Jenkins → In-process Script Approval |
+| `Allure: в результатах найдены секреты` | в результат теста попал токен или пароль без маскировки | в логе стадии — файл и вид; исправить `utils/masking.py` или тест. Повторить локально: README, «Отчёт Allure», шаг 3 |
+| `Allure: проверка на секреты не выполнена (код 2)` | нет образа тестов или сбой Docker | причина — в строке `СБОЙ ИНФРАСТРУКТУРЫ` стадии Allure report |
+| `No such DSL method 'allure'` | не установлен Allure Jenkins Plugin | Manage Jenkins → Plugins |
+| `Allure: отчёт не опубликован, сбой плагина или инструмента` | нет инструмента Allure Commandline или он не скачался / не запустился | лог стадии; Manage Jenkins → Tools → Allure |
+| `libatomic.so.1: cannot open shared object file` | в Tools выбран Allure 3 | политика версии Recommended Allure 2 |
+| у старой сборки нет ссылки Allure Report | отчёты хранятся у последних 10 сборок | так и задумано; больше — `artifactNumToKeepStr` |
 | сборка висит в очереди | `disableConcurrentBuilds`: идёт другая сборка | дождаться или остановить её |
