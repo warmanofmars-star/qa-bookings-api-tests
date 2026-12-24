@@ -179,3 +179,15 @@
     - tests/test_statistics.py::test_deleted_booking_is_not_counted
     - tests/test_statistics.py::test_statistics_total_matches_booking_list_after_delete[user]
     - tests/test_statistics.py::test_statistics_total_matches_booking_list_after_delete[admin]
+
+- issue: 26
+  title: login with a malformed e-mail returns 401 INVALID_CREDENTIALS instead of 400
+  url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/26
+  builds: ["3.0.0", "3.1.0-rc"]
+  # Первый известный дефект стабильной сборки. Ждали 400 VALIDATION_ERROR, а
+  # POST /api/auth/login ответил 401 с кодом INVALID_CREDENTIALS. Другой статус,
+  # другой код или другой адрес не совпадут. 401 описан в контракте: contract нет.
+  match: |-
+    Expected status 400\.\nPOST \S+/api/auth/login -> 401\nBody: \{\s*"error":\s*\{\s*"code":\s*"INVALID_CREDENTIALS"\s*,
+  tests:
+    - tests/test_auth_registration.py::test_invalid_login_request_is_rejected[bad-email-format]

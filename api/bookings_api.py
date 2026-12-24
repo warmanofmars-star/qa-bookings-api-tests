@@ -27,8 +27,13 @@ class CreatedIds:
 
 
 class BookingsApi:
-    def __init__(self, base_url, token=None, check_contract=True, created_ids=None):
+    def __init__(
+        self, base_url, token=None, check_contract=True, created_ids=None, authorization=None
+    ):
         """token=None — анонимный клиент: заголовок Authorization не отправляется.
+
+        authorization — значение заголовка Authorization целиком, вместо token
+        (схема Basic, токен без слова Bearer…; тесты §8).
 
         check_contract=True — каждый ответ проверяется по openapi.yaml (отложенно).
         created_ids — реестр CreatedIds: id каждой созданной брони (201)
@@ -37,6 +42,8 @@ class BookingsApi:
         """
         self.base_url = base_url
         self.headers = {"Authorization": f"Bearer {token}"} if token else {}
+        if authorization is not None:
+            self.headers = {"Authorization": authorization}
         self.check_contract = check_contract
         self.created_ids = created_ids
 

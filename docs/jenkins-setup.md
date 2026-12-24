@@ -57,7 +57,7 @@ Dev-домен постоянный: Payload URL настраивается од
 | Prepare | `ci/run.sh prepare`: версии, имя проекта, compose-конфигурация, образы стенда | FAILURE, остальное отменяется |
 | Build | `ci/run.sh build`: образ `qa-bookings-api-tests-ci:latest`, до 3 попыток | FAILURE, остальное отменяется |
 | Selftests | `ci/run.sh selftests`: тесты механизма, без сети | FAILURE, следующие стадии выполняются |
-| Stable 3.0.0 (gate) | `ci/run.sh stable` | FAILURE, RC выполняется |
+| Stable 3.0.0 (gate) | `ci/run.sh stable` (с реестром известных дефектов: на 3.0.0 — #26, xfailed не роняет gate) | FAILURE, RC выполняется |
 | RC 3.1.0-rc | `ci/run.sh rc` (с реестром известных дефектов) | код 1 → UNSTABLE, код 2 → FAILURE |
 | post always | `ci/run.sh down` | только предупреждение в логе |
 
