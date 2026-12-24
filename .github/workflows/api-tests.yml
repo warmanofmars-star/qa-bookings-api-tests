@@ -1,5 +1,6 @@
 # API-тесты на своём чистом стенде (compose.ci.yaml), как в Jenkins: вся логика —
 # в ci/run.sh. Две независимые job: 3.0.0 (gate) и 3.1.0-rc. Selftests — в lint.yml.
+# После них — общий отчёт Allure: только артефакт прогона, наружу не публикуется.
 # Образы стенда — приватный пакет ghcr.io, обновление digest: docs/github-actions.md.
 name: api-tests
 
@@ -44,6 +45,11 @@ jobs:
             suite: stable
           - name: 3.1.0-rc
             suite: rc
+    # У каждой сборки свой выход: одинаковые job матрицы затирали бы друг другу.
+    # Коды ci/run.sh report: 0 — чисто, 1 — секреты, 2 — не проверено, 3 — результатов нет.
+    outputs:
+      allure_stable: ${{ steps.allure.outputs.allure_stable }}
+      allure_rc: ${{ steps.allure.outputs.allure_rc }}
     env:
       # Префикс qabt-ci- требует ci/run.sh; attempt — повторный запуск не совпадёт.
       COMPOSE_PROJECT_NAME: qabt-ci-gha-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.suite }}
@@ -112,9 +118,154 @@ jobs:
           # Квота хранилища общая с пакетами ghcr.io: держим недолго.
           retention-days: 7
 
+      # До загрузки: результаты с секретом не должны стать артефактом даже на день.
+      - name: Проверка результатов Allure на секреты
+        id: allure
+        if: ${{ !cancelled() }}
+        run: |
+          code=0
+          sh ci/run.sh report || code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "allure_$SUITE=$code" >> "$GITHUB_OUTPUT"
+          case $code in
+            0) ;;
+            1) echo "::error title=Секреты в результатах Allure::$BUILD_NAME: результаты не загружены, отчёта не будет" ;;
+            3) echo "::warning title=Allure::$BUILD_NAME: результатов Allure нет"; exit 0 ;;
+            *) echo "::error title=Allure::$BUILD_NAME: проверка на секреты не выполнена (код $code), результаты не загружены" ;;
+          esac
+          exit "$code"
+
+      # Ровно та папка, которую проверил шаг выше; нужна только job allure-report.
+      - name: Сырые результаты Allure в артефакт (1 день)
+        if: ${{ !cancelled() && steps.allure.outputs.code == '0' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: allure-results-${{ matrix.suite }}
+          path: reports/allure-results
+          if-no-files-found: error
+          retention-days: 1
+          # Повторный запуск job заменяет артефакт прошлой попытки.
+          overwrite: true
+
       # Как в Jenkins: сбой уборки — только предупреждение (раннер всё равно одноразовый).
       - name: Уборка
         if: ${{ always() }}
         run: |
           sh ci/run.sh down || echo "::warning title=Уборка::ci/run.sh down завершился с ошибкой"
           docker logout ghcr.io
+
+  # Общий отчёт обеих сборок одним HTML-файлом. Собирается и при упавших тестах.
+  allure-report:
+    name: Allure report
+    needs: api-tests
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Пакеты ghcr.io здесь не нужны.
+    permissions:
+      contents: read
+    env:
+      COMPOSE_PROJECT_NAME: qabt-ci-gha-${{ github.run_id }}-${{ github.run_attempt }}-report
+      ALLURE_CI_BUILD: "GitHub Actions ${{ github.workflow }} #${{ github.run_number }}"
+      STABLE_CODE: ${{ needs.api-tests.outputs.allure_stable }}
+      RC_CODE: ${{ needs.api-tests.outputs.allure_rc }}
+      # Обновление: номер — https://github.com/allure-framework/allure2/releases, сумма —
+      # https://repo1.maven.org/maven2/io/qameta/allure/allure-commandline/<версия>/allure-commandline-<версия>.zip.sha256
+      ALLURE_VERSION: 2.46.2
+      ALLURE_SHA256: 43da085ce226c239c886d2818e4eec7be2a9a09ac0f3f42a6b092cdb27be696e
+    steps:
+      # Секреты или сбой проверки хотя бы в одной сборке — отчёта нет, job красная.
+      - name: Итоги проверки в job тестов
+        id: check
+        run: |
+          echo "коды проверки: stable=${STABLE_CODE:-нет}, rc=${RC_CODE:-нет}"
+          for code in "$STABLE_CODE" "$RC_CODE"; do
+            case $code in
+              ''|0|3) ;;
+              *)
+                echo "::error title=Allure::отчёта нет: в результатах найдены секреты или проверка не выполнена, см. job тестов"
+                exit 1
+                ;;
+            esac
+          done
+          if [ "$STABLE_CODE" = 0 ] || [ "$RC_CODE" = 0 ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=Allure::результатов Allure нет, отчёт не собирается"
+            echo "Отчёта Allure нет: тесты не дали результатов." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/checkout@v7
+        if: ${{ steps.check.outputs.ready == 'true' }}
+        with:
+          persist-credentials: false
+
+      - name: Результаты 3.0.0
+        if: ${{ steps.check.outputs.ready == 'true' && env.STABLE_CODE == '0' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: allure-results-stable
+          path: reports/allure-results-stable
+
+      - name: Результаты 3.1.0-rc
+        if: ${{ steps.check.outputs.ready == 'true' && env.RC_CODE == '0' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: allure-results-rc
+          path: reports/allure-results-rc
+
+      - name: Объединение и проверка на секреты (ci/run.sh report)
+        if: ${{ steps.check.outputs.ready == 'true' }}
+        run: |
+          # Проверка идёт в образе тестов, стенд для него не нужен.
+          sh ci/run.sh build || {
+            echo "::error title=Сбой инфраструктуры::образ тестов не собрался (код 2)"
+            exit 2
+          }
+          code=0
+          sh ci/run.sh report || code=$?
+          case $code in
+            0) ;;
+            1) echo "::error title=Секреты в результатах Allure::отчёт не собран" ;;
+            *) echo "::error title=Allure::результаты не подготовлены (код $code), отчёт не собран" ;;
+          esac
+          exit "$code"
+
+      - name: Отчёт одним HTML-файлом (allure generate --single-file)
+        if: ${{ steps.check.outputs.ready == 'true' }}
+        run: |
+          zip=$RUNNER_TEMP/allure.zip
+          curl -fsSL --retry 3 --retry-all-errors -o "$zip" \
+            "https://repo1.maven.org/maven2/io/qameta/allure/allure-commandline/$ALLURE_VERSION/allure-commandline-$ALLURE_VERSION.zip"
+          echo "$ALLURE_SHA256  $zip" | sha256sum -c -
+          unzip -q "$zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/allure-$ALLURE_VERSION/bin/allure" generate reports/allure-results \
+            -o allure-report --clean --single-file
+          ls -lh allure-report
+
+      - name: Отчёт в артефакт
+        id: upload
+        if: ${{ steps.check.outputs.ready == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: allure-report
+          path: allure-report/index.html
+          if-no-files-found: error
+          # Квота хранилища общая с пакетами ghcr.io: держим недолго.
+          retention-days: 7
+          overwrite: true
+
+      - name: Ссылка в сводке
+        if: ${{ steps.check.outputs.ready == 'true' }}
+        env:
+          REPORT_URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          {
+            echo "### Отчёт Allure"
+            echo
+            for pair in "3.0.0:$STABLE_CODE" "3.1.0-rc:$RC_CODE"; do
+              [ "${pair##*:}" = 0 ] || echo "**Отчёт неполный:** нет результатов ${pair%:*}."
+            done
+            echo
+            echo "[Скачать allure-report]($REPORT_URL) (7 дней, нужен вход в GitHub): распаковать и открыть \`index.html\`, сервер не нужен."
+          } >> "$GITHUB_STEP_SUMMARY"

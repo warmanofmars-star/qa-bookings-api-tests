@@ -7,17 +7,25 @@
 #   prepare    версии Docker, имя проекта, наличие образов стенда
 #   build      сборка образа тестов (до 3 попыток)
 #   selftests  тесты механизма проверок, без сети
-#   stable     тесты на 3.0.0      → reports/junit-stable.xml
-#   rc         тесты на 3.1.0-rc   → reports/junit-rc.xml
+#   stable     тесты на 3.0.0      → reports/junit-stable.xml, reports/allure-results-stable/
+#   rc         тесты на 3.1.0-rc   → reports/junit-rc.xml, reports/allure-results-rc/
+#   report     результаты Allure обеих сборок (или одной) → reports/allure-results/,
+#              проверка на секреты; сам отчёт строит плагин Jenkins или allure generate
 #   down       убрать контейнеры, сеть и тома проекта, старые версии образа
 #
 # Коды выхода selftests / stable / rc:
 #   0 — все тесты прошли; 1 — тесты шли, есть упавшие (отчёт есть, тестов > 0);
 #   2 — сбой инфраструктуры (нет образа, стенд не поднялся, нет отчёта, иной код pytest).
+# Нет результатов Allure — только предупреждение, код тестов не меняется.
+#
+# Коды выхода report (папка reports/allure-results/ остаётся только при 0):
+#   0 — секретов нет, можно публиковать; 1 — найдены секреты;
+#   2 — проверка не выполнена; 3 — результатов Allure нет.
 #
 # Окружение:
 #   COMPOSE_PROJECT_NAME  обязательно, с префиксом qabt-ci- (уникально на сборку)
 #   COMPOSE_FILE          по умолчанию compose.tests.yaml:compose.ci.yaml
+#   ALLURE_CI_BUILD       необязательно: сборка CI для блока Environment отчёта
 #   TESTS_CI_IMAGE, STAND_IMAGE, STAND_RC_IMAGE, MONGO_IMAGE — имена образов
 
 set -u
@@ -27,6 +35,7 @@ PREFIX=qabt-ci-
 IMAGE_LABEL=ru.qa-bookings.ci-image=qa-bookings-api-tests
 PROJECT_LABEL=ru.qa-bookings.ci-project
 REPORTS=reports
+ALLURE=allure-results
 
 : "${COMPOSE_FILE:=compose.tests.yaml:compose.ci.yaml}"
 : "${TESTS_CI_IMAGE:=qa-bookings-api-tests-ci:latest}"
@@ -108,6 +117,22 @@ fetch_report() {
         log "отчёт /reports/$2 в контейнере не найден"
 }
 
+# Число результатов тестов Allure в папке (0, если папки нет).
+count_results() { echo $(($(find "$1" -name '*-result.json' 2>/dev/null | wc -l))); }
+
+# Результаты Allure из контейнера в reports/. Старые удалены заранее, как у JUnit.
+fetch_allure() {
+    mkdir -p "$REPORTS"
+    # Неполная копия хуже никакой: в отчёте не было бы части тестов.
+    docker cp "$1:/reports/$2" "$REPORTS/$2" >/dev/null 2>&1 || rm -rf "${REPORTS:?}/$2"
+    n=$(count_results "$REPORTS/$2")
+    if [ "$n" -gt 0 ]; then
+        log "результаты Allure: $n в $REPORTS/$2"
+    else
+        log "ПРЕДУПРЕЖДЕНИЕ: результатов Allure нет ($2), на код тестов это не влияет"
+    fi
+}
+
 cmd_prepare() {
     check_project
     log "проект: $P"
@@ -162,8 +187,10 @@ run_suite() {
     shift 3
     check_project
     report=junit-$kind.xml
+    results=$ALLURE-$kind
     ctr=$P-tests-$kind
     rm -f "$REPORTS/$report"
+    rm -rf "${REPORTS:?}/$results"
     docker rm -f "$ctr" >/dev/null 2>&1
     ok=0
     need_image "$TESTS_CI_IMAGE" "образ тестов: сначала build" || ok=2
@@ -172,9 +199,12 @@ run_suite() {
 
     log "стенд $kind ($image) и тесты, проект $P"
     # Без --rm: после выхода из контейнера забираем отчёт через docker cp.
-    dc run -T --name "$ctr" "tests-$kind" "$@"
+    dc run -T --name "$ctr" "tests-$kind" "--alluredir=/reports/$results" "$@"
     code=$(exit_code "$ctr")
-    [ -n "$code" ] && fetch_report "$ctr" "$report"
+    if [ -n "$code" ]; then
+        fetch_report "$ctr" "$report"
+        fetch_allure "$ctr" "$results"
+    fi
     docker rm -f "$ctr" >/dev/null 2>&1
 
     classify "$code" "$REPORTS/$report"
@@ -187,6 +217,90 @@ run_suite() {
         dc logs --no-color --tail 10 mongo
     fi
     exit "$result"
+}
+
+# Общая папка из результатов сборок $found. Имена файлов уникальны (UUID),
+# categories.json одинаковый, environment.properties объединяем.
+merge_allure() {
+    mkdir -p "$merged" || return 1
+    for kind in $found; do
+        cp -R "$REPORTS/$ALLURE-$kind/." "$merged/" || return 1
+    done
+    {
+        for kind in $found; do
+            cat "$REPORTS/$ALLURE-$kind/environment.properties" 2>/dev/null
+        done
+        [ -z "${ALLURE_CI_BUILD:-}" ] || printf 'ci.build=%s\n' "$ALLURE_CI_BUILD"
+    } | LC_ALL=C sort -u >"$merged/environment.properties"
+}
+
+# При выходе (и при остановке сборки) контейнера не остаётся,
+# а непроверенная папка не может попасть в публикацию.
+clean_report() {
+    docker rm -f "$ctr" >/dev/null 2>&1
+    [ "$clean" = yes ] || rm -rf "$merged"
+}
+
+cmd_report() {
+    check_project
+    merged=$REPORTS/$ALLURE
+    ctr=$P-report
+    clean=no
+    found=
+    rm -rf "$merged"
+    for kind in stable rc; do
+        n=$(count_results "$REPORTS/$ALLURE-$kind")
+        if [ "$n" -gt 0 ]; then
+            found="$found $kind"
+            log "результаты Allure $kind: $n"
+        else
+            log "результатов Allure $kind нет"
+        fi
+    done
+    if [ -z "$found" ]; then
+        log "ПРЕДУПРЕЖДЕНИЕ: результатов Allure нет, публиковать нечего"
+        exit 3
+    fi
+    need_image "$TESTS_CI_IMAGE" "образ тестов: сначала build" || exit 2
+
+    trap clean_report EXIT
+    trap 'exit 2' HUP INT TERM
+    docker rm -f "$ctr" >/dev/null 2>&1
+    merge_allure || {
+        infra "результаты Allure не объединены"
+        exit 2
+    }
+    # Python есть только в образе тестов; папка — через docker cp, как и отчёты.
+    if ! docker create --name "$ctr" --label "$PROJECT_LABEL=$P" --network none \
+        --entrypoint python "$TESTS_CI_IMAGE" scripts/scan_report_secrets.py /scan >/dev/null ||
+        ! docker cp "$merged" "$ctr:/scan" >/dev/null; then
+        infra "проверка на секреты не запущена"
+        exit 2
+    fi
+    docker start -a "$ctr"
+    code=$(exit_code "$ctr")
+    # Код 1 бывает и у аварии Python: верим коду, только если проверены все файлы.
+    files=$(($(find "$merged" -type f | wc -l)))
+    scanned=$(docker logs "$ctr" 2>/dev/null | sed -n 's/^\([0-9][0-9]*\) file(s) scanned, .*/\1/p')
+    if [ "$scanned" != "$files" ]; then
+        infra "проверка на секреты не выполнена (код ${code:-нет}, проверено файлов: ${scanned:-0} из $files)"
+        exit 2
+    fi
+    case $code in
+        0)
+            clean=yes
+            log "секретов нет, результаты для отчёта: $merged"
+            exit 0
+            ;;
+        1)
+            log "НАЙДЕНЫ СЕКРЕТЫ в результатах Allure (файлы и виды выше), публиковать нельзя"
+            exit 1
+            ;;
+        *)
+            infra "проверка на секреты: неожиданный код $code"
+            exit 2
+            ;;
+    esac
 }
 
 # Удаляем только своё: всё отбирается по имени проекта (метки compose)
@@ -221,9 +335,10 @@ case $command in
     selftests) cmd_selftests "$@" ;;
     stable) run_suite stable api "$STAND_IMAGE" "$@" ;;
     rc) run_suite rc api-candidate "$STAND_RC_IMAGE" "$@" ;;
+    report) cmd_report ;;
     down) cmd_down ;;
     *)
-        echo "usage: sh ci/run.sh prepare|build|selftests|stable|rc|down [аргументы pytest]" >&2
+        echo "usage: sh ci/run.sh prepare|build|selftests|stable|rc|report|down [аргументы pytest]" >&2
         exit 2
         ;;
 esac

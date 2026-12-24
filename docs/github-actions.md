@@ -1,4 +1,4 @@
-# GitHub Actions: образы стенда в ghcr.io
+# GitHub Actions: образы стенда и отчёт Allure
 
 Workflow `api-tests.yml` поднимает на раннере GitHub свой стенд из `compose.ci.yaml`, как Jenkins. Образов стенда в Docker Hub нет: они лежат в приватном пакете `ghcr.io/warmanofmars-star/qa-bookings-advanced`. Workflow скачивает их по digest, входя в `ghcr.io` через `GITHUB_TOKEN` (`permissions: packages: read`).
 
@@ -14,6 +14,27 @@ Workflow `api-tests.yml` поднимает на раннере GitHub свой 
 Только `linux/amd64`: раннеры `ubuntu-latest` — amd64. В workflow записан digest **манифеста amd64**, а не индекса нескольких платформ.
 
 Jenkins берёт образы из Docker хоста по тегу (`qa-bookings-advanced:3.0.0`), ghcr.io ему не нужен.
+
+## Отчёт Allure
+
+После обеих job тестов job **Allure report** собирает общий отчёт одним HTML-файлом, в том числе при упавших тестах; у отменённого прогона отчёта нет.
+
+**Скачать:** страница прогона (Actions → api-tests → прогон) → Summary → ссылка «Скачать allure-report» или раздел Artifacts → `allure-report`. Нужен вход в GitHub и доступ к репозиторию. Хранится 7 дней.
+
+**Открыть:** распаковать zip и открыть `index.html` двойным щелчком. Веб-сервер, Java и Allure не нужны. Файл большой: браузеру нужно несколько секунд.
+
+Отчёт никуда не публикуется: ни GitHub Pages, ни сторонних сервисов.
+
+| Шаг | Где | Что |
+|---|---|---|
+| 1 | job тестов | `ci/run.sh report`: проверка результатов своей сборки на секреты **до** загрузки |
+| 2 | job тестов | чистые результаты → артефакт `allure-results-stable` / `allure-results-rc` на 1 день, только для следующей job |
+| 3 | Allure report | `ci/run.sh report`: объединение и повторная проверка |
+| 4 | Allure report | `allure generate --single-file` → артефакт `allure-report` |
+
+Секреты найдены или проверка не выполнена хотя бы в одной сборке: результаты этой сборки не загружаются, её job и job Allure report красные, отчёта нет. У сборки нет результатов (стенд не поднялся): отчёт собирается по другой, в сводке пометка «Отчёт неполный».
+
+**Версия Allure** закреплена в `api-tests.yml`: `ALLURE_VERSION` и `ALLURE_SHA256` (сумма zip из Maven Central). Меняются вместе: номер — со страницы [выпусков allure2](https://github.com/allure-framework/allure2/releases), сумма — `https://repo1.maven.org/maven2/io/qameta/allure/allure-commandline/<версия>/allure-commandline-<версия>.zip.sha256`. Проверить в PR: job зелёная, отчёт открывается. В Jenkins версию выбирает плагин.
 
 ## Новая версия образа стенда
 
@@ -81,5 +102,8 @@ GitHub → Settings → Developer settings → Tokens (classic) → токен �
 | push: `unauthorized: authentication required` | не выполнен `docker login ghcr.io` или токен истёк / удалён | войти заново с действующим токеном |
 | digest после push не совпал с локальным digest amd64 | push без `--platform`: отправлен индекс всех платформ | повторить push с `--platform linux/amd64`, лишнюю версию пакета удалить |
 | `ci: СБОЙ ИНФРАСТРУКТУРЫ: нет образа ghcr.io/…` (код 2) | шаг pull не скачал образ | смотреть лог шага «Образ стенда по digest» |
+| `Секреты в результатах Allure` | в результат теста попал токен или пароль без маскировки | файл и вид — в логе шага «Проверка результатов Allure на секреты»; исправить `utils/masking.py` или тест |
+| Allure report: `Artifact not found for name: allure-results-…` | job перезапущена позже чем через день: сырые результаты уже удалены | Re-run **all** jobs |
+| Allure report: `sha256sum: WARNING: … did NOT match` | сменили `ALLURE_VERSION` без `ALLURE_SHA256` или архив повреждён | обновить оба значения; если не меняли — перезапустить |
 | PR из форка: pull `denied` | у `GITHUB_TOKEN` форка нет доступа к приватному пакету | запускать из веток этого репозитория |
-| Storage: квота исчерпана | артефакты и пакеты делят одно хранилище | артефакты и так живут 7 дней; ненужные версии пакета удалить (кроме тех, что в workflow) |
+| Storage: квота исчерпана | артефакты и пакеты делят одно хранилище | артефакты и так живут 1–7 дней; ненужные версии пакета удалить (кроме тех, что в workflow) |
