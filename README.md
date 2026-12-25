@@ -1,263 +1,137 @@
 # QA Bookings API Tests
 
-Учебный проект автоматизации API для стенда **QA Bookings v3**.
+[![lint](https://github.com/warmanofmars-star/qa-bookings-api-tests/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/warmanofmars-star/qa-bookings-api-tests/actions/workflows/lint.yml)
+[![api-tests](https://github.com/warmanofmars-star/qa-bookings-api-tests/actions/workflows/api-tests.yml/badge.svg?branch=main)](https://github.com/warmanofmars-star/qa-bookings-api-tests/actions/workflows/api-tests.yml)
 
-Проект создан на уроке и дальше развивается самостоятельно. Покрытие требований, найденные дефекты и план — в `docs/COVERAGE.md`.
+Automated API tests for QA Bookings, a hotel booking system with 50 rooms.
+QA Bookings is a training application, not a real product. I started this project on a QA automation course and then continued it on my own.
+The tests are black-box: expected results come from the requirements and the OpenAPI contract, not from the server code.
 
-## Перед началом
+## What is tested
 
-1. Стенд запущен в папке `qa-bookings-advanced`: `docker compose up -d` (3.0.0); вместе с 3.1.0-rc — `docker compose --profile candidate up -d`.
-2. Открываются http://localhost:8080 (Web UI) и http://localhost:8080/api-docs (Swagger UI).
-
-Подробная подготовка — `SETUP_WINDOWS.md` или `SETUP_MACOS.md`.
-
-## Установка (один раз)
-
-| Шаг | Windows (PowerShell) | macOS (Terminal) |
-|---|---|---|
-| папка проекта | `cd C:\qa\qa-bookings-api-tests` | `cd ~/qa/qa-bookings-api-tests` |
-| создать окружение | `python -m venv .venv` | `python3 -m venv .venv` |
-| включить окружение | `.\.venv\Scripts\Activate.ps1` | `source .venv/bin/activate` |
-| установить библиотеки | `python -m pip install -r requirements.txt` | `python -m pip install -r requirements.txt` |
-
-PyCharm: File → Open → эта папка; интерпретатор проекта — `.venv\Scripts\python.exe` (Windows) или `.venv/bin/python` (macOS).
-
-## Запуск тестов (из корня проекта)
-
-| Что запускаем | Команда |
+| Area | Examples of checks |
 |---|---|
-| все тесты | `python -m pytest` |
-| один файл | `python -m pytest tests/test_auth.py` |
-| один тест | `python -m pytest tests/test_auth.py::test_admin_login_success` |
-| smoke: стенд жив, версия и тип сборки не противоречат друг другу (`/health`, `/ready`, `/api/info`) | `python -m pytest -m smoke` |
-| тесты механизма проверок (без стенда) | `python -m pytest selftests` |
+| Bookings | field rules, 1–30 nights, room capacity, overlapping dates, price calculated by the server, status transitions |
+| Access rights | anonymous, owner, another user and admin for each booking operation; another user's booking returns `404` |
+| Auth | registration, login, duplicate e-mail, forged and unsigned tokens |
+| Rooms | room list, filters, availability for given dates |
+| Search | filters, sorting, pagination, invalid parameters |
+| Statistics | counters and revenue before and after create, status change and delete |
+| Reports | asynchronous CSV report: order, wait, download, check rows and columns |
+| Service | health, readiness, build info, published API specification |
+| Database | a created booking is saved in MongoDB, a deleted one is removed |
 
-`python -m pytest` запускает только API-тесты из `tests/`. Папка `selftests/` проверяет сам механизм: проверку контракта, отложенную проверку, реестр известных дефектов, отчёт Allure и маскировку секретов. Стенд и сеть им не нужны.
+The full map of rules and tests is in [docs/COVERAGE.md](docs/COVERAGE.md).
 
-Другой адрес стенда (с части 6 урока):
+## What makes this project interesting
 
-| Система | Включить | Вернуть 8080 |
-|---|---|---|
-| Windows PowerShell | `$env:BASE_URL="http://localhost:8082"` | `Remove-Item Env:BASE_URL` |
-| macOS | `export BASE_URL=http://localhost:8082` | `unset BASE_URL` |
+- **Contract check in the API clients.** Responses are compared with the [OpenAPI contract](contracts/openapi.yaml). A test reports the broken business rule first and the contract violations after it: [utils/contract.py](utils/contract.py), [tests/contract_check.py](tests/contract_check.py).
+- **Registry of known defects.** A test becomes `xfail` only if it fails for the recorded reason. If it fails differently or starts to pass, the run is red: [tests/known_defects.yaml](tests/known_defects.yaml), [tests/known_defects.py](tests/known_defects.py).
+- **Two builds, one test suite.** The same tests run on the stable build 3.0.0 and the release candidate 3.1.0-rc: [compose.tests.yaml](compose.tests.yaml).
+- **Pairwise testing for search.** 36 rows cover every pair of values of 8 factors (user, filters, sort, page). A small model calculates the expected page: [data/search_pairwise.csv](data/search_pairwise.csv), [utils/search_model.py](utils/search_model.py).
+- **Checks in MongoDB.** After `DELETE` a test looks for the document in the database. This check catches defect #6: [tests/test_bookings_db.py](tests/test_bookings_db.py).
+- **Tests for the test code.** `selftests` check the contract check, the registry, the search model and more. They need no server: [selftests/](selftests/).
+- **Secrets are masked in Allure results.** Tokens and passwords are replaced before the files are written. A separate script scans the results before CI publishes a report: [utils/masking.py](utils/masking.py), [scripts/scan_report_secrets.py](scripts/scan_report_secrets.py).
 
-## Запуск в Docker
+## Defects found
 
-Тесты можно запускать в контейнере, без Python и `.venv` на машине: нужен только Docker и запущенный стенд. На этом же основан запуск в CI (Jenkins, GitHub Actions).
+| Issue | What happens | Build | Broken rule |
+|---|---|---|---|
+| [#1](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/1) | `totalPrice` is a string in `GET /api/bookings/{id}` | 3.1.0-rc | BR-05 (server price), contract |
+| [#2](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/2) | Validation errors of `POST /api/bookings` do not follow the `ErrorResponse` format | 3.1.0-rc | BR-11 (unified errors) |
+| [#3](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/3) | A booking with `checkOut` equal to `checkIn` (0 nights) is accepted | 3.1.0-rc | BR-02 (valid period) |
+| [#6](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/6) | `DELETE` keeps the document in MongoDB (soft delete) | 3.1.0-rc | BR-09 (physical delete) |
+| [#10](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/10) | A partial overlap is accepted on create, `PATCH` and `PUT` | 3.1.0-rc | BR-04 (no overlap) |
+| [#12](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/12) | A user can read another user's booking by id | 3.1.0-rc | BR-08 (data access) |
+| [#13](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/13) | Items of `GET /api/bookings` have no `createdAt` | 3.1.0-rc | contract |
+| [#20](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/20) | `GET /api/statistics` counts deleted bookings | 3.1.0-rc | BR-09 (physical delete), BR-10 (statistics) |
+| [#26](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/26) | Login with a malformed e-mail returns `401` instead of `400` | 3.0.0, 3.1.0-rc | §8 (authorization), BR-11, contract |
 
-Контейнер подключается к сети стенда (`qa-bookings-advanced_default`) и обращается к сервисам по именам: `api:3000` (3.0.0), `api-candidate:3000` (3.1.0-rc), `mongo:27017`. Порты хоста (8080, 8082, 27018) не нужны.
+## Current results
 
-| Что делаем | Команда (из корня проекта) |
-|---|---|
-| собрать образ (один на обе сборки) | `docker compose -f compose.tests.yaml build tests-stable` |
-| все тесты на 3.0.0 | `docker compose -f compose.tests.yaml run --rm tests-stable` |
-| все тесты на 3.1.0-rc (с реестром известных дефектов; на 3.0.0 он тоже действует) | `docker compose -f compose.tests.yaml run --rm tests-rc` |
-| один файл | `docker compose -f compose.tests.yaml run --rm tests-stable tests/test_auth.py` |
-| отбор по имени | `docker compose -f compose.tests.yaml run --rm tests-rc -k overlap` |
-| rc без реестра | `docker compose -f compose.tests.yaml run --rm tests-rc --no-known-defects` |
-| пересобрать образ и сразу запустить | `docker compose -f compose.tests.yaml run --rm --build tests-stable` |
-| тесты механизма проверок (без стенда и сети) | `docker run --rm --network none qa-bookings-api-tests:local selftests` |
+Results on 24 December 2026, from [docs/COVERAGE.md](docs/COVERAGE.md):
 
-- Всё после имени сервиса передаётся в `python -m pytest` как есть.
-- Код выхода команды равен коду выхода pytest: `0` — всё прошло, `1` — есть упавшие тесты, `4` — стенд недоступен (см. ниже).
-- Простой `docker compose -f compose.tests.yaml up` ничего не запускает: у сервисов есть профили, их запускают только явно, через `run`.
-- `--rm` удаляет контейнер после прогона. Образ берёт код на момент сборки: после правки тестов добавьте `--build` (слой зависимостей возьмётся из кэша, пересоберётся только код).
+| Build | Tests | Passed | xfailed | Failed |
+|---|---|---|---|---|
+| 3.0.0 | 506 | 505 | 1 | 0 |
+| 3.1.0-rc | 506 | 436 | 70 | 0 |
 
-**Отчёты.** JUnit XML лежит в `reports/`: `junit-stable.xml` и `junit-rc.xml`, у каждой сборки свой файл. Папка не попадает в git (`.gitignore`).
+Here `xfailed` means "a known defect is still there". It does not mean a flaky test. One defect can affect many tests: #2 alone explains 47 of the 70.
 
-**Права на `reports/`.** Тесты в контейнере работают не от root, а от пользователя с UID 10001. Номер задаётся переменными `TESTS_UID` / `TESTS_GID`:
+## Tech stack
 
-| Система | Что сделать |
-|---|---|
-| Windows, macOS (Docker Desktop) | ничего: Docker Desktop разрешает контейнеру создавать файлы в папке проекта |
-| Linux | создать папку заранее и запускать от своего UID: `mkdir -p reports && export TESTS_UID=$(id -u) TESTS_GID=$(id -g)` |
+Python 3.14, pytest, requests, jsonschema, PyMongo, Allure, Docker Compose, GitHub Actions, Jenkins, ruff, pre-commit, pip-tools, Dependabot.
 
-В Jenkins это не нужно: там нет монтирования `./reports`, отчёты забирает `ci/run.sh` через `docker cp`.
+## CI
 
-На Linux папка проекта принадлежит вашему пользователю. Контейнер с чужим UID не может в неё писать, а если папки нет, Docker создаст её от root. Со своим UID отчёты принадлежат вам: их можно удалить без `sudo`, а Jenkins сможет очистить workspace. Docker Desktop запоминает владельца файла, созданного в контейнере. Если вы сменили `TESTS_UID`, старый отчёт с тем же именем не перезапишется: удалите папку `reports/`.
-
-**Частые ошибки**
-
-| Сообщение | Причина | Что делать |
-|---|---|---|
-| `network qa-bookings-advanced_default declared as external, but could not be found` | стенд не запущен или его сеть называется иначе | поднять стенд в `qa-bookings-advanced`: 3.0.0 — `docker compose up -d`, 3.1.0-rc — `docker compose --profile candidate up -d`; другое имя сети — посмотреть в `docker network ls` и задать `$env:STAND_NETWORK="<имя>"` (macOS/Linux: `export STAND_NETWORK=<имя>`) |
-| `stand is not ready: http://api:3000/ready is unavailable …`, код выхода 4 | сеть есть, но контейнер API остановлен, ещё стартует или `BASE_URL` указывает не туда | `docker ps`: контейнеры стенда запущены (`Up`), mongo — `healthy`; нет контейнера rc — поднять: `docker compose --profile candidate up -d` в `qa-bookings-advanced`, 3.0.0 — `docker compose up -d`; проверить `BASE_URL` |
-| `PermissionError: … /reports/junit-….xml` | у пользователя контейнера нет прав на `reports/` (Linux) или отчёт создан от другого UID | см. «Права на `reports/`» выше |
-| `no service selected` | запущен `up` без имени сервиса | запускать через `run --rm tests-stable` / `tests-rc` |
-
-Ранняя проверка стенда (`GET /ready`, один раз за прогон) работает и без Docker: при недоступном стенде `python -m pytest` выводит одно сообщение вместо сотни одинаковых ошибок. При `--collect-only` и в `selftests` проверки нет.
-
-## Отчёт Allure
-
-Отчёт создаётся только с ключом `--alluredir`; без него запуск ничего не пишет. Обе сборки складываются в одну папку и видны в одном отчёте. Для просмотра нужны Java и [Allure 2](https://allurereport.org/docs/install/) (команда `allure`).
-
-Команды для PowerShell, из корня проекта с включённым окружением:
-
-```powershell
-# 1. Прогон 3.0.0; --clean-alluredir удаляет прошлые результаты
-python -m pytest --alluredir allure-results --clean-alluredir
-
-# 2. Прогон 3.1.0-rc в ту же папку, уже без --clean-alluredir
-$env:BASE_URL="http://localhost:8082"; python -m pytest --alluredir allure-results; Remove-Item Env:BASE_URL
-
-# 3. Проверка на секреты: 0 — чисто, 1 — найдено, 2 — папки нет или она пуста
-python scripts/scan_report_secrets.py allure-results; $LASTEXITCODE
-
-# 4. Открыть отчёт в браузере (остановить — Ctrl+C)
-allure serve allure-results
-
-# Или собрать в папку и открыть её
-allure generate allure-results -o allure-report --clean; allure open allure-report
+```mermaid
+flowchart LR
+    A[pre-push hook] --> B[GitHub Actions]
+    B --> C[merge to main]
+    C --> D[Jenkins]
+    D --> E[Allure report]
 ```
 
-`index.html` двойным щелчком не откроется: отчёту нужен веб-сервер, его запускают `allure serve` и `allure open`. Без сервера открывается отчёт одним файлом: `allure generate allure-results -o allure-report --clean --single-file`; такой же собирает GitHub Actions. Папки `allure-results/` и `allure-report/` не попадают в git и в Docker-образ.
+The pre-push hook runs all API tests on the local 3.0.0 build. GitHub Actions runs linters, selftests and the API tests on both builds for each pull request. After a merge, a webhook starts the same tests in a local Jenkins, which publishes an Allure report. GitHub Actions also saves an Allure report as an artifact.
 
-**Готовый отчёт из CI.** Jenkins: ссылка **Allure Report** на странице сборки (последние 10 сборок). GitHub Actions: артефакт `allure-report` прогона (7 дней), распаковать и открыть `index.html`. В обоих случаях результаты сначала проверяются на секреты: найдены — отчёта нет, сборка красная.
+## Project structure
 
-| Где в отчёте | Что там |
+| Folder | Contents |
 |---|---|
-| Behaviors | правило (`BR-04. No overlapping bookings`, `§8. Authorization`) → тема файла → тест. Тест с двумя правилами виден в обоих |
-| Suites | сборка → файл → тест |
-| Categories | известные дефекты; нарушения контракта; сбои стенда и подготовки; падения тестов |
-| шаги теста | `POST /api/bookings → 201` с вложениями Request и Response; тело длиннее 10 000 символов обрезано с пометкой. Опрос отчёта — один шаг с числом запросов |
-| Set up / Tear down | запросы фикстур: вход, подготовка, уборка |
+| `.github/` | GitHub Actions workflows and Dependabot settings |
+| `api/` | API clients |
+| `ci/` | scripts shared by Jenkins and GitHub Actions |
+| `contracts/` | OpenAPI contract |
+| `data/` | test data, room table, pairwise table |
+| `db/` | access to MongoDB |
+| `docs/` | documentation |
+| `scripts/` | pre-push hook and secret scanner |
+| `selftests/` | tests for the test code |
+| `tests/` | API tests, pytest plugins, registry of known defects |
+| `utils/` | contract check, masking, models and helpers |
 
-- **Известный дефект** — `skipped` с причиной и ссылкой на issue. «failure is different», «new contract violation» и «looks fixed» — `failed`, текст реестра в начале сообщения.
-- **Сбой фикстуры** (подготовка, уборка) — `broken`, а не `failed`: проверка теста ни при чём.
-- **Названия правил** — в `data/requirements.py`. Неизвестный номер в `@pytest.mark.br(...)` останавливает запуск с ошибкой.
-- **Повтор прогона** в ту же папку без `--clean-alluredir` виден в отчёте как retry; тесты разных сборок не смешиваются.
-- **Секреты** (токены, `Authorization`, пароли) заменяются на `***` до записи на диск (`utils/masking.py`). В консоли сообщения прежние, поэтому вывод терминала публиковать нельзя. Перед тем как отдать отчёт кому-либо, запустите проверку из шага 3.
+## Running the tests
 
-## Jenkins (CI)
+**The Docker images of the application are private, because they are course material. Without access to them you can run only the selftests.**
 
-`Jenkinsfile` на каждую сборку поднимает свой чистый стенд (`compose.ci.yaml`: 3.0.0, 3.1.0-rc, mongo в памяти, своя сеть), гоняет selftests и тесты на обеих сборках, публикует JUnit и отчёт Allure и всё за собой удаляет. Рабочий стенд `qa-bookings-advanced` не затрагивается. Вся логика — в `ci/run.sh` (POSIX sh), его же можно вызвать вручную:
+Selftests from scratch (Python 3.14):
 
 ```sh
-export COMPOSE_PROJECT_NAME=qabt-ci-manual   # префикс qabt-ci- обязателен
-sh ci/run.sh prepare && sh ci/run.sh build && sh ci/run.sh selftests
-sh ci/run.sh stable; sh ci/run.sh rc; sh ci/run.sh report; sh ci/run.sh down
+git clone https://github.com/warmanofmars-star/qa-bookings-api-tests.git
+cd qa-bookings-api-tests
+python -m venv .venv
+source .venv/bin/activate        # Windows PowerShell: .\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m pytest selftests
 ```
 
-Коды: `0` — успех, `1` — есть упавшие тесты, `2` — сбой инфраструктуры. У `report` (общие результаты Allure и проверка на секреты) свои: `0` — можно публиковать, `1` — найдены секреты, `2` — проверка не выполнена, `3` — результатов нет. Настройка job, плагин Allure, вебхук и статусы — `docs/jenkins-setup.md`.
+With the application running on `http://localhost:8080`:
 
-## GitHub Actions (CI)
-
-`api-tests.yml` делает то же, что Jenkins: свой стенд из `compose.ci.yaml` на раннере GitHub, команды `ci/run.sh`. Образы стенда берутся из приватного пакета `ghcr.io` по digest (вход через `GITHUB_TOKEN`, только чтение). Две независимые job: **3.0.0 (gate)** и **3.1.0-rc**; падение одной не отменяет другую.
-
-| Проверка | Когда | Где | Что |
-|---|---|---|---|
-| хук pre-commit / pre-push | `git commit` / `git push` | ваш компьютер | ruff и проверки файлов; перед push — все тесты на рабочем стенде (см. «Разработка») |
-| `lint.yml` | pull request, push в `main` | GitHub, без стенда | хуки стадии commit, `pytest --collect-only`, selftests |
-| `api-tests.yml` | pull request, push в `main`, вручную (Actions → api-tests → Run workflow) | GitHub, свой стенд на раннере | тесты на 3.0.0 и 3.1.0-rc, JUnit XML, сводка, отчёт Allure |
-| Jenkins | push в ветку job (вебхук через ngrok), вручную | локальный Jenkins, свой стенд в Docker хоста | selftests, тесты на 3.0.0 и 3.1.0-rc, JUnit, отчёт Allure (`docs/jenkins-setup.md`) |
-
-- В PR ветка проверяется только событием `pull_request`: push в ветку не запускает workflow второй раз. Новый push в тот же PR отменяет его прошлый прогон; прогоны `main` не отменяются.
-- Результат job: зелёный — код `0`; красный — любой другой код. Причина в аннотации: «Упавшие тесты» (код `1`) или «Сбой инфраструктуры» (код `2`: образ не скачан, стенд не поднялся, нет отчёта).
-- Сводка (вкладка прогона → Summary): passed / failed / xfailed и список упавших тестов. Нет отчёта — так и написано, без «0 упавших».
-- JUnit XML — артефакт `junit-stable` / `junit-rc`, хранится 7 дней, загружается и при упавших тестах.
-- Отчёт Allure — артефакт `allure-report`, 7 дней, ссылка в сводке; собирается и при упавших тестах. Подробно — `docs/github-actions.md`.
-- Новая версия стенда: загрузить образ в `ghcr.io` и обновить digest в `api-tests.yml` — `docs/github-actions.md`.
-
-## Разработка
-
-Инструменты качества кода: **ruff** (линтер и форматирование, настройки в `pyproject.toml`), **pre-commit** (проверки перед коммитом и push), **pip-tools** (lock-файлы зависимостей).
-
-### Установка (один раз, окружение включено)
-
-```
-python -m pip install -r requirements-dev.txt
-pre-commit install --hook-type pre-commit --hook-type pre-push
+```sh
+python -m pytest            # all API tests
+python -m pytest -m smoke   # quick check
 ```
 
-`requirements-dev.txt` включает и библиотеки тестов, и инструменты. Хуки ставятся в `.git/hooks` и дальше работают сами, без включённого окружения: из PowerShell, Git Bash и Git в PyCharm.
+Docker, the second build and Allure are described in [docs/development.md](docs/development.md) (in Russian).
 
-### Что проверяется
+## Known limitations
 
-| Когда | Что |
-|---|---|
-| `git commit` | ruff (с автоисправлением), ruff format, лишние пробелы, перевод строки в конце файла, окончания строк LF, синтаксис YAML, маркеры конфликтов слияния, большие файлы |
-| `git push` | все тесты: `python -m pytest -q` на стенде по умолчанию (3.0.0, порт 8080); `BASE_URL` из терминала не учитывается |
-| GitHub Actions, `lint.yml` | хуки стадии commit, `pytest --collect-only` (тесты импортируются и собираются) и `pytest selftests` (механизм проверок); API-тесты — в `api-tests.yml` (см. «GitHub Actions (CI)») |
+- An expired token is not tested. It needs the signing secret or a stand with a short token lifetime.
+- `/ready` with the database down is not tested.
+- `POST /api/testing/reset` is not tested, because it deletes all data.
+- In MongoDB the tests check create and delete, but not update.
+- Parallel creation of two bookings for the same dates is not tested.
+- Some rules in the specification are unclear. They are listed as [open questions](docs/COVERAGE.md#5-open-questions-to-the-specification).
 
-Если хук что-то исправил (ruff, пробелы), коммит останавливается: проверьте изменения, `git add` и повторите коммит.
+## How the project is developed
 
-Проверить всё вручную: `pre-commit run --all-files` (только стадия commit) и `pre-commit run --hook-stage pre-push --all-files` (тесты).
+Changes are made in branches and merged through pull requests. A new defect gets a GitHub issue first, and only then an entry in the registry.
+The code was written with the help of an AI agent (Claude Code). Planning, review and merging are done by me.
+The API contract, `contracts/openapi.yaml`, was written by the course instructor and is used with her permission.
 
-### Хук перед push и стенд
+## Documentation
 
-Перед прогоном хук проверяет, что стенд отвечает (API и MongoDB). Если стенд не запущен, push останавливается с подсказкой: `docker compose up -d` в папке `C:\qa\qa-bookings-advanced`. Упавшие тесты тоже останавливают push.
-
-Осознанно запушить без тестов (например, правку только документации): `git push --no-verify`.
-
-### Известные дефекты (сборки 3.0.0 и 3.1.0-rc)
-
-Часть тестов падает из-за уже заведённых issue: на 3.1.0-rc — много, на 3.0.0 — один (#26, вход с e-mail неверного формата; он же есть и на rc). Реестр `tests/known_defects.yaml` отделяет эти «знакомые» падения от новых. Версию сборки плагин берёт из `GET /api/info`; запись действует только на сборках из её `builds`, на сборке, которой нет ни в одной записи, реестр ничего не меняет.
-
-У записи два вида шаблонов: `match` — первичная причина падения (текст исключения теста), `contract` — нарушения контракта, которые вызывает дефект. Тест становится xfailed, только если причина известна **и** каждое нарушение контракта в тесте объяснено полем `contract` какой-либо записи, действующей на этой сборке. Проверка контракта сообщает все нарушения ответа, а не первое: новое нарушение рядом с известным не теряется.
-
-```
-$env:BASE_URL="http://localhost:8082"; python -m pytest -rxXf; Remove-Item Env:BASE_URL
-```
-
-| В отчёте | Что значит | Что делать |
-|---|---|---|
-| `XFAIL … known defect #N: …` | первичная причина известна (совпал `match`, или тест упал только на контракте и нарушение совпало с `contract` его записи), и все нарушения контракта в тесте объяснены | ничего: дефект известен, issue открыт |
-| `FAILED` + секция `Known defects`: `expected known defect #N, but the failure is different — investigate` | тест из реестра упал, но не так, как записано. Нарушение из секции «Contract violations» не объясняет падение на собственной проверке теста | разобрать падение: новый дефект (завести issue) или дефект изменился (уточнить `match` / `contract`) |
-| `FAILED` + секция `Known defects`: `new contract violation next to known defect #N — investigate` и список нарушений | причина известна, но в тесте есть нарушение контракта, которое не объясняет ни одна запись | разобрать каждое нарушение из списка: новый дефект — завести issue и запись |
-| `FAILED … #N looks fixed on <версия>: test passed …` | тест из реестра прошёл | проверить исправление, закрыть issue, убрать тест (или всю запись) из реестра |
-| предупреждение `KnownDefectsWarning: … is not among collected tests` | в реестре node id, которого нет среди тестов (переименовали или удалили тест) | поправить node id в реестре |
-
-В конце прогона — таблица по дефектам: сколько тестов xfailed / unexpected (причина другая) / new (новое нарушение рядом) / fixed.
-
-Отключить реестр (все тесты показывают реальный результат, например для отладки): `python -m pytest --no-known-defects` или `$env:KNOWN_DEFECTS="off"` (вернуть: `Remove-Item Env:KNOWN_DEFECTS`).
-
-### Зависимости и lock-файлы
-
-| Файл | Что в нём |
-|---|---|
-| `requirements.in` | прямые зависимости тестов, без жёстких версий (только нижние границы) |
-| `requirements-dev.in` | инструменты разработчика; общие пакеты — тех же версий, что в `requirements.txt` |
-| `requirements.txt`, `requirements-dev.txt` | lock-файлы: точные версии всех пакетов и хэши. Руками не правим |
-
-Добавить зависимость или обновить версии — правим `.in` и пересобираем оба lock-файла (сначала runtime, потом dev):
-
-```
-pip-compile --allow-unsafe --generate-hashes --strip-extras requirements.in
-pip-compile --allow-unsafe --generate-hashes --strip-extras requirements-dev.in
-python -m pip install -r requirements-dev.txt
-```
-
-Обновить всё до свежих версий: те же команды с `--upgrade`. Точная команда сборки записана в шапке каждого lock-файла.
-
-### Dependabot
-
-Раз в месяц, 1-го числа в 09:00 (Asia/Jerusalem), бот проверяет версии и открывает PR; первая проверка — сразу после появления `.github/dependabot.yml` в `main`. Автомерж не включён.
-
-| Что | Какие PR |
-|---|---|
-| прямые зависимости Python | минорные и исправления — один PR `chore(deps): …` на оба lock-файла; каждая мажорная — отдельно; `ruff` — всегда отдельно |
-| GitHub Actions | один PR `ci(deps): …`. Actions закреплены мажорным тегом (`@v7`), поэтому PR будет только о новой мажорной версии |
-| базовый образ в `Dockerfile` | `chore(deps): …`: патчи Python 3.14.x и новый digest того же тега |
-| хуки `pre-commit-hooks` | `chore(deps): …` |
-
-**Бот не обновляет, это делаем руками:**
-
-- Python 3.14 → 3.15: `Dockerfile`, `lint.yml`, `.venv` и пересборка lock-файлов;
-- образы стенда (digest в `api-tests.yml`) и Allure (`ALLURE_VERSION` + `ALLURE_SHA256`) — `docs/github-actions.md`;
-- `mongo:7` и всё остальное в `compose.*.yaml`;
-- непрямые зависимости Python (`certifi`, `urllib3` и другие): сами по себе PR не получают, обновить — `pip-compile` с `--upgrade`;
-- `rev` у `ruff-pre-commit` — см. ниже.
-
-**Принять PR:** прочитать список изменений (у мажорных — changelog), дождаться зелёных `lint` и `api-tests`, слить. После слияния PR с Python выполнить `python -m pip install -r requirements-dev.txt`. Jenkins собирает только ветку своей job, PR бота он не проверяет.
-
-**PR красный:**
-
-| Где | Что делать |
-|---|---|
-| `lint`, `ruff versions differ` | ожидаемо для PR с ruff: в ветке PR поставить в `.pre-commit-config.yaml` версию `rev` из сообщения. Если новый ruff нашёл ошибки или иначе форматирует код — исправить там же |
-| шаг «Образ стенда по digest»: `denied` | у прогона нет доступа к пакету — `docs/github-actions.md`, «Частые ошибки» |
-| «Упавшие тесты» | сравнить с последним прогоном `main`. Там зелёно — дело в новой версии: исправить код в этой же ветке или отказаться от версии |
-| «Сбой инфраструктуры» | перезапустить job |
-| конфликт с `main` | комментарий `@dependabot rebase` |
-
-После вашего коммита в ветку бот перестаёт сам её обновлять; `@dependabot recreate` соберёт PR заново и **сотрёт** ваши правки. Отказаться от версии: `@dependabot ignore this major version` (или `minor` / `patch`), в групповом PR — `@dependabot ignore <пакет> major version`. Журнал бота: Insights → Dependency graph → Dependabot.
+- [Coverage map, open questions and defects](docs/COVERAGE.md)
+- [Development guide](docs/development.md) (in Russian)
+- [Jenkins setup](docs/jenkins-setup.md) (in Russian)
+- [GitHub Actions: images and reports](docs/github-actions.md) (in Russian)

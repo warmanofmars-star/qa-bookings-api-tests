@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Образ для запуска API-тестов: docker compose -f compose.tests.yaml run --rm tests-stable
-# Всё после имени сервиса — аргументы pytest (см. README, «Запуск в Docker»).
+# Всё после имени сервиса — аргументы pytest (см. docs/development.md, «Запуск в Docker»).
 
 # Базовый образ закреплён точно: тег (версия Python и Debian) + digest.
 # Обновление: docker buildx imagetools inspect python:<новый тег> → новый digest.

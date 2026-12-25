@@ -118,7 +118,7 @@ Dev-домен постоянный: Payload URL настраивается од
 | `Couldn't find any revision to build` / `Authentication failed` | нет доступа к репозиторию | credentials `github-qa-bookings`, срок и права токена, Branch Specifier |
 | вебхук: `404` или нет сборки после push | неверный Payload URL или туннель ngrok не запущен | URL `https://<домен>.ngrok-free.dev/github-webhook/`; туннель запущен (`ngrok http 8081 --url …`); триггер в job, первая сборка вручную |
 | `Scripts not permitted to use method …` | песочница Groovy | Manage Jenkins → In-process Script Approval |
-| `Allure: в результатах найдены секреты` | в результат теста попал токен или пароль без маскировки | в логе стадии — файл и вид; исправить `utils/masking.py` или тест. Повторить локально: README, «Отчёт Allure», шаг 3 |
+| `Allure: в результатах найдены секреты` | в результат теста попал токен или пароль без маскировки | в логе стадии — файл и вид; исправить `utils/masking.py` или тест. Повторить локально: [development.md](development.md#отчёт-allure), «Отчёт Allure», шаг 3 |
 | `Allure: проверка на секреты не выполнена (код 2)` | нет образа тестов или сбой Docker | причина — в строке `СБОЙ ИНФРАСТРУКТУРЫ` стадии Allure report |
 | `No such DSL method 'allure'` | не установлен Allure Jenkins Plugin | Manage Jenkins → Plugins |
 | `Allure: отчёт не опубликован, сбой плагина или инструмента` | нет инструмента Allure Commandline или он не скачался / не запустился | лог стадии; Manage Jenkins → Tools → Allure |
