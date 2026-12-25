@@ -9,7 +9,7 @@ jsonschema>=4.26.0
 rfc3339-validator>=0.1.4
 PyYAML>=6.0.4
 pymongo>=4.20.3
-# Отчёт Allure: только с ключом --alluredir (README, «Отчёт Allure»).
+# Отчёт Allure: только с ключом --alluredir (docs/development.md, «Отчёт Allure»).
 allure-pytest>=2.16.2
 # Нужна pytest только в Windows. Dependabot собирает lock-файлы в Linux и без этой строки
 # выбросил бы её: установка с хэшами в Windows сломалась бы. Маркер sys_platform не помогает.

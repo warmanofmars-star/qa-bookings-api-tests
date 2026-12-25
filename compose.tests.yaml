@@ -1,7 +1,7 @@
 # Запуск API-тестов в контейнере против сборки стенда QA Bookings.
 #   docker compose -f compose.tests.yaml run --rm tests-stable   # 3.0.0
 #   docker compose -f compose.tests.yaml run --rm tests-rc       # 3.1.0-rc
-# Аргументы pytest — после имени сервиса. Подробно: README, «Запуск в Docker».
+# Аргументы pytest — после имени сервиса. Подробно: docs/development.md, «Запуск в Docker».
 #
 # Стенд (qa-bookings-advanced) должен быть запущен: тесты подключаются к его сети
 # и обращаются к сервисам по именам, без портов хоста.
@@ -14,7 +14,7 @@ x-tests: &tests
   build: .
   image: qa-bookings-api-tests:local
   # Не root. На Linux задайте TESTS_UID / TESTS_GID своего пользователя,
-  # чтобы он мог писать в ./reports (см. README). На Windows / macOS Docker
+  # чтобы он мог писать в ./reports (см. docs/development.md). На Windows / macOS Docker
   # Desktop пускает в папку любой UID, подходит значение по умолчанию.
   user: "${TESTS_UID:-10001}:${TESTS_GID:-10001}"
   networks: [stand]
