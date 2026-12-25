@@ -4,6 +4,9 @@
 *
 
 !requirements.txt
+# Версию ruff в этих двух файлах сверяет selftests/test_tool_versions.py.
+!requirements-dev.txt
+!.pre-commit-config.yaml
 !pytest.ini
 !config.py
 !api/

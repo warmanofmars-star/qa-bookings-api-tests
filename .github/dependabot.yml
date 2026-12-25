@@ -1,0 +1,72 @@
+# Dependabot: обновление версий. Как принимать PR и что бот не трогает — README, «Dependabot».
+# Синтаксис: https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
+version: 2
+
+updates:
+  # Оба lock-файла собираются вместе: сначала requirements.txt, потом requirements-dev.txt.
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      # monthly — всегда 1-е число; day действует только для weekly.
+      interval: monthly
+      time: "09:00"
+      timezone: Asia/Jerusalem
+    # Группа, ruff и до двух мажорных.
+    open-pull-requests-limit: 4
+    # Нижние границы в *.in — руками; бот меняет их, только если новая версия не подходит.
+    versioning-strategy: increase-if-necessary
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      # Мажорные под update-types не подходят и приходят отдельными PR.
+      python-minor-patch:
+        patterns: ["*"]
+        # ruff — отдельным PR: в нём нужно руками обновить rev в .pre-commit-config.yaml.
+        exclude-patterns: ["ruff"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      time: "09:00"
+      timezone: Asia/Jerusalem
+    open-pull-requests-limit: 1
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Только Dockerfile (тег и digest). Compose — другая экосистема (docker-compose), не включена:
+  # образы стенда и mongo:7 обновляются руками.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+      time: "09:00"
+      timezone: Asia/Jerusalem
+    open-pull-requests-limit: 1
+    commit-message:
+      prefix: chore
+      include: scope
+    ignore:
+      # 3.14 → 3.15 — решение руками; патчи 3.14.x и новый digest бот предлагает.
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: monthly
+      time: "09:00"
+      timezone: Asia/Jerusalem
+    open-pull-requests-limit: 1
+    commit-message:
+      prefix: chore
+      include: scope
+    ignore:
+      # Версию ruff ведёт запись pip; совпадение проверяет selftests/test_tool_versions.py.
+      - dependency-name: https://github.com/astral-sh/ruff-pre-commit
