@@ -228,3 +228,36 @@ python -m pip install -r requirements-dev.txt
 ```
 
 Обновить всё до свежих версий: те же команды с `--upgrade`. Точная команда сборки записана в шапке каждого lock-файла.
+
+### Dependabot
+
+Раз в месяц, 1-го числа в 09:00 (Asia/Jerusalem), бот проверяет версии и открывает PR; первая проверка — сразу после появления `.github/dependabot.yml` в `main`. Автомерж не включён.
+
+| Что | Какие PR |
+|---|---|
+| прямые зависимости Python | минорные и исправления — один PR `chore(deps): …` на оба lock-файла; каждая мажорная — отдельно; `ruff` — всегда отдельно |
+| GitHub Actions | один PR `ci(deps): …`. Actions закреплены мажорным тегом (`@v7`), поэтому PR будет только о новой мажорной версии |
+| базовый образ в `Dockerfile` | `chore(deps): …`: патчи Python 3.14.x и новый digest того же тега |
+| хуки `pre-commit-hooks` | `chore(deps): …` |
+
+**Бот не обновляет, это делаем руками:**
+
+- Python 3.14 → 3.15: `Dockerfile`, `lint.yml`, `.venv` и пересборка lock-файлов;
+- образы стенда (digest в `api-tests.yml`) и Allure (`ALLURE_VERSION` + `ALLURE_SHA256`) — `docs/github-actions.md`;
+- `mongo:7` и всё остальное в `compose.*.yaml`;
+- непрямые зависимости Python (`certifi`, `urllib3` и другие): сами по себе PR не получают, обновить — `pip-compile` с `--upgrade`;
+- `rev` у `ruff-pre-commit` — см. ниже.
+
+**Принять PR:** прочитать список изменений (у мажорных — changelog), дождаться зелёных `lint` и `api-tests`, слить. После слияния PR с Python выполнить `python -m pip install -r requirements-dev.txt`. Jenkins собирает только ветку своей job, PR бота он не проверяет.
+
+**PR красный:**
+
+| Где | Что делать |
+|---|---|
+| `lint`, `ruff versions differ` | ожидаемо для PR с ruff: в ветке PR поставить в `.pre-commit-config.yaml` версию `rev` из сообщения. Если новый ruff нашёл ошибки или иначе форматирует код — исправить там же |
+| шаг «Образ стенда по digest»: `denied` | у прогона нет доступа к пакету — `docs/github-actions.md`, «Частые ошибки» |
+| «Упавшие тесты» | сравнить с последним прогоном `main`. Там зелёно — дело в новой версии: исправить код в этой же ветке или отказаться от версии |
+| «Сбой инфраструктуры» | перезапустить job |
+| конфликт с `main` | комментарий `@dependabot rebase` |
+
+После вашего коммита в ветку бот перестаёт сам её обновлять; `@dependabot recreate` соберёт PR заново и **сотрёт** ваши правки. Отказаться от версии: `@dependabot ignore this major version` (или `minor` / `patch`), в групповом PR — `@dependabot ignore <пакет> major version`. Журнал бота: Insights → Dependency graph → Dependabot.
