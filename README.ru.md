@@ -141,3 +141,10 @@ Docker, вторая сборка и Allure описаны в [docs/development.
 - [Руководство по разработке](docs/development.md)
 - [Настройка Jenkins](docs/jenkins-setup.md)
 - [GitHub Actions: образы и отчёты](docs/github-actions.md)
+
+## Лицензия
+
+Код в этом репозитории распространяется под лицензией [Apache License 2.0](LICENSE).
+
+- `contracts/openapi.yaml` написала преподавательница курса, под эту лицензию он не попадает.
+- Docker-образы приложения не публикуются.

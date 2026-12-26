@@ -142,4 +142,11 @@ The API contract, `contracts/openapi.yaml`, was written by the course instructor
 - [Jenkins setup](docs/jenkins-setup.md) (in Russian)
 - [GitHub Actions: images and reports](docs/github-actions.md) (in Russian)
 
-<!-- translations: README.md=cefc14985455 README.ru.md=8480bfad046c -->
+## License
+
+The code in this repository is licensed under the [Apache License 2.0](LICENSE).
+
+- `contracts/openapi.yaml` was written by the course instructor and is not covered by this license.
+- The Docker images of the application are not published.
+
+<!-- translations: README.md=ae64aec5576d README.ru.md=be121bdd5367 -->

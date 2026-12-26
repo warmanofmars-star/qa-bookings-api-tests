@@ -1,7 +1,10 @@
 # API-тесты на своём чистом стенде (compose.ci.yaml), как в Jenkins: вся логика —
 # в ci/run.sh. Две независимые job: 3.0.0 (gate) и 3.1.0-rc. Selftests — в lint.yml.
 # После них — общий отчёт Allure: только артефакт прогона, наружу не публикуется.
-# Образы стенда — приватный пакет ghcr.io, обновление digest: docs/github-actions.md.
+# Образы стенда — приватный пакет ghcr.io. Вход — отдельным токеном из секрета GHCR_READ_TOKEN:
+# самому репозиторию доступ к пакету не выдан, иначе его могли бы получить и форки.
+# PR из форка секретов не получает, поэтому обе job для него пропускаются.
+# Токен, секреты и обновление digest: docs/github-actions.md.
 name: api-tests
 
 on:
@@ -12,7 +15,6 @@ on:
 
 permissions:
   contents: read
-  packages: read
 
 # Новый push в PR отменяет его старый прогон. У push в main и ручного запуска
 # группа своя на каждый прогон (run_id): они не отменяются и не ждут друг друга.
@@ -34,6 +36,12 @@ env:
 jobs:
   api-tests:
     name: ${{ matrix.name }}
+    # Всё, кроме PR из форка. PR Dependabot — из ветки этого репозитория, он проходит.
+    # Это не защита, а понятный «skipped» вместо сбоя входа: образы защищает то,
+    # что GitHub не передаёт форкам секреты.
+    if: >-
+      ${{ github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -60,10 +68,20 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Вход в ghcr.io (GITHUB_TOKEN, только чтение пакетов)
+      # Секрет — только в env этого шага. Для PR Dependabot GitHub берёт секрет
+      # с тем же именем из раздела Dependabot, а не Actions.
+      - name: Вход в ghcr.io (GHCR_READ_TOKEN, только чтение пакетов)
         env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+        run: |
+          if [ -z "$GHCR_READ_TOKEN" ]; then
+            echo "::error title=Сбой инфраструктуры::секрет GHCR_READ_TOKEN пуст или не заведён. Завести: Settings → Secrets and variables → Actions. Для PR Dependabot нужен отдельный секрет с тем же именем: Settings → Secrets and variables → Dependabot. Подробно: docs/github-actions.md"
+            exit 2
+          fi
+          printf '%s' "$GHCR_READ_TOKEN" | docker login ghcr.io -u "$GITHUB_REPOSITORY_OWNER" --password-stdin || {
+            echo "::error title=Сбой инфраструктуры::вход в ghcr.io не удался: см. лог шага. Если там denied, токен GHCR_READ_TOKEN просрочен, удалён или без read:packages; замена: docs/github-actions.md"
+            exit 2
+          }
 
       - name: Образ стенда по digest (до 3 попыток)
         run: |
@@ -76,7 +94,7 @@ jobs:
             docker pull --platform linux/amd64 "$image" && exit 0
             [ "$attempt" -lt 3 ] && sleep $((attempt * 10))
           done
-          echo "::error title=Сбой инфраструктуры::образ стенда не скачан: $image (доступ пакета Read для репозитория?)"
+          echo "::error title=Сбой инфраструктуры::образ стенда не скачан: $image (см. лог шага и «Частые ошибки» в docs/github-actions.md)"
           exit 2
 
       - name: Сборка образа тестов
@@ -154,16 +172,14 @@ jobs:
           sh ci/run.sh down || echo "::warning title=Уборка::ci/run.sh down завершился с ошибкой"
           docker logout ghcr.io
 
-  # Общий отчёт обеих сборок одним HTML-файлом. Собирается и при упавших тестах.
+  # Общий отчёт обеих сборок одним HTML-файлом. Собирается и при упавших тестах,
+  # но не при пропущенных (PR из форка).
   allure-report:
     name: Allure report
     needs: api-tests
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.api-tests.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Пакеты ghcr.io здесь не нужны.
-    permissions:
-      contents: read
     env:
       COMPOSE_PROJECT_NAME: qabt-ci-gha-${{ github.run_id }}-${{ github.run_attempt }}-report
       ALLURE_CI_BUILD: "GitHub Actions ${{ github.workflow }} #${{ github.run_number }}"
