@@ -1,11 +1,16 @@
-"""Единственная точка отправки запросов для всех клиентов api/.
+"""Точка отправки запросов для всех клиентов api/.
 
 Без отчёта Allure send() — это просто requests.request. С --alluredir плагин
 tests/allure_report.py подключает записывающий объект (utils/allure_http.py),
 и каждый запрос становится шагом отчёта. Сами клиенты об Allure не знают.
+
+Запрос можно описать, не отправляя (Call): так одновременные запросы уходят из
+потоков (utils/concurrency.py), а разбор ответа остаётся за клиентом.
 """
 
+from collections.abc import Callable
 from contextlib import nullcontext
+from dataclasses import dataclass
 
 import requests
 
@@ -26,6 +31,33 @@ def send(method, url, **kwargs):
     if _recorder is None:
         return requests.request(method, url, **kwargs)
     return _recorder.send(method, url, kwargs)
+
+
+@dataclass(frozen=True)
+class Call:
+    """Запрос клиента, ещё не отправленный: что отправить и что сделать с ответом.
+
+    register — запомнить созданный id для уборки, check — проверка контракта.
+    """
+
+    method: str
+    url: str
+    kwargs: dict
+    check: Callable
+    register: Callable = lambda response: None
+
+    def send(self):
+        """Обычная отправка: id — в уборку, потом проверка контракта."""
+        response = send(self.method, self.url, **self.kwargs)
+        self.register(response)
+        self.check(response)
+        return response
+
+
+def record_together(title, replies, timing):
+    """Одновременные запросы — один шаг отчёта; без Allure ничего не делает."""
+    if _recorder is not None:
+        _recorder.record_together(title, replies, timing)
 
 
 def polling(title):

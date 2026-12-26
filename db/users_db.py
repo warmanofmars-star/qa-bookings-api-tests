@@ -43,6 +43,10 @@ class UsersDb:
         """Документ пользователя по id из ответа API или None."""
         return self.collection.find_one({"_id": ObjectId(user_id)})
 
+    def find_by_email(self, email):
+        """Все документы с этим e-mail: по контракту их не больше одного."""
+        return list(self.collection.find({"email": email}))
+
     def count(self):
         return self.collection.count_documents({})
 

@@ -1,4 +1,6 @@
-from api.http_client import send
+from functools import partial
+
+from api.http_client import Call, send
 from utils.contract import check_response
 
 
@@ -67,11 +69,20 @@ class BookingsApi:
         if booking_id:
             self.created_ids.add(booking_id)
 
+    # Методы *_call описывают запрос, но не отправляют его: они нужны для
+    # одновременных запросов (utils/concurrency.py).
+
+    def create_call(self, payload):
+        return Call(
+            "POST",
+            f"{self.base_url}/api/bookings",
+            {"json": payload, "headers": self.headers},
+            check=partial(self._check, path="/api/bookings", method="post"),
+            register=self._register_created,
+        )
+
     def create(self, payload):
-        url = f"{self.base_url}/api/bookings"
-        response = send("POST", url, json=payload, headers=self.headers)
-        self._register_created(response)
-        return self._check(response, "/api/bookings", "post")
+        return self.create_call(payload).send()
 
     def delete(self, booking_id):
         """Удаление брони (BR-09). При 204 id уходит из реестра:
@@ -93,28 +104,45 @@ class BookingsApi:
         response = send("GET", url, params=params, headers=self.headers)
         return self._check(response, "/api/bookings", "get")
 
+    def replace_call(self, booking_id, payload):
+        return Call(
+            "PUT",
+            f"{self.base_url}/api/bookings/{booking_id}",
+            {"json": payload, "headers": self.headers},
+            check=partial(self._check, path="/api/bookings/{id}", method="put"),
+        )
+
     def replace(self, booking_id, payload):
         """Полная замена брони (PUT): payload — все обязательные поля."""
-        url = f"{self.base_url}/api/bookings/{booking_id}"
-        response = send("PUT", url, json=payload, headers=self.headers)
-        return self._check(response, "/api/bookings/{id}", "put")
+        return self.replace_call(booking_id, payload).send()
+
+    def update_call(self, booking_id, fields):
+        return Call(
+            "PATCH",
+            f"{self.base_url}/api/bookings/{booking_id}",
+            {"json": fields, "headers": self.headers},
+            check=partial(self._check, path="/api/bookings/{id}", method="patch"),
+        )
 
     def update(self, booking_id, fields):
         """Частичное изменение брони (PATCH): только переданные поля."""
-        url = f"{self.base_url}/api/bookings/{booking_id}"
-        response = send("PATCH", url, json=fields, headers=self.headers)
-        return self._check(response, "/api/bookings/{id}", "patch")
+        return self.update_call(booking_id, fields).send()
 
-    def change_status(self, booking_id, status_or_body):
-        """Смена статуса (BR-06).
-
-        Строка "confirmed" отправляется как {"status": "confirmed"};
+    def change_status_call(self, booking_id, status_or_body):
+        """Строка "confirmed" отправляется как {"status": "confirmed"};
         словарь отправляется как есть — для негативных тестов, например {}.
         """
         if isinstance(status_or_body, str):
             body = {"status": status_or_body}
         else:
             body = status_or_body
-        url = f"{self.base_url}/api/bookings/{booking_id}/status"
-        response = send("PATCH", url, json=body, headers=self.headers)
-        return self._check(response, "/api/bookings/{id}/status", "patch")
+        return Call(
+            "PATCH",
+            f"{self.base_url}/api/bookings/{booking_id}/status",
+            {"json": body, "headers": self.headers},
+            check=partial(self._check, path="/api/bookings/{id}/status", method="patch"),
+        )
+
+    def change_status(self, booking_id, status_or_body):
+        """Смена статуса (BR-06); тело — как в change_status_call."""
+        return self.change_status_call(booking_id, status_or_body).send()

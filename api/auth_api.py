@@ -1,8 +1,9 @@
 import uuid
 from dataclasses import dataclass, field
+from functools import partial
 
 from api.bookings_api import CreatedIds
-from api.http_client import send
+from api.http_client import Call, send
 from utils.contract import check_response
 
 # Домен e-mail пользователей, которых создают тесты. Уборка удаляет из базы
@@ -78,12 +79,19 @@ class AuthApi:
             sent = body if isinstance(body, dict) else {}
             self.created_users.add(user_id, sent.get("email"), sent.get("password"))
 
+    def register_call(self, body):
+        """Запрос регистрации без отправки: для одновременных запросов (utils/concurrency.py)."""
+        return Call(
+            "POST",
+            f"{self.base_url}/api/auth/register",
+            {"json": body},
+            check=partial(self._check, path="/api/auth/register", method="post"),
+            register=partial(self._register_created, body=body),
+        )
+
     def register(self, body):
         """POST /api/auth/register; body отправляется как есть (для негативных тестов)."""
-        url = f"{self.base_url}/api/auth/register"
-        response = send("POST", url, json=body)
-        self._register_created(response, body)
-        return self._check(response, "/api/auth/register", "post")
+        return self.register_call(body).send()
 
     def login(self, credentials):
         url = f"{self.base_url}/api/auth/login"

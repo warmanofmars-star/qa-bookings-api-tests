@@ -148,6 +148,22 @@ def test_moving_booking_into_overlap_is_rejected(
     assert get_booking(readback_api, b["id"]) == before
 
 
+def test_moved_booking_blocks_its_new_room(
+    booking_in_status, user_bookings_api, other_user_bookings_api, readback_api
+):
+    """После PATCH roomNumber бронь занимает новый номер: второй раз его не забронировать."""
+    start, (room, other_room) = reserve_window(rooms=2)
+    a = booking_in_status("pending", payload_in(start, room, A_DAYS))
+    moved = user_bookings_api.update(a["id"], {"roomNumber": other_room})
+    assert moved.status_code == 200, f"Cannot move the booking: {moved.text}"
+    after = get_booking(readback_api, a["id"])
+    assert after["roomNumber"] == other_room, f"The booking is not moved: {after}"
+
+    response = other_user_bookings_api.create(payload_in(start, other_room, A_DAYS))
+
+    assert_error(response, 409, "BOOKING_OVERLAP")
+
+
 def test_put_onto_own_dates_is_accepted(booking_in_status, user_bookings_api, readback_api):
     """Проверка пересечений исключает саму бронь: PUT на её же даты — 200."""
     start, (room,) = reserve_window()

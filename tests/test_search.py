@@ -19,7 +19,13 @@ import pytest
 from api.auth_api import AuthApi
 from api.bookings_api import BookingsApi, CreatedIds
 from config import ADMIN, BASE_URL, OTHER_USER, USER
-from data.builders import booking_payload_at, rooms_slot, shift_date, window_period
+from data.builders import (
+    booking_payload_at,
+    reserve_window,
+    rooms_slot,
+    shift_date,
+    window_period,
+)
 from data.rooms import expected_price
 from data.search_pairwise import read_table, row_params
 from data.search_set import FROM_INDEX, PLAN, ROOM, TO_INDEX, booking_name
@@ -187,6 +193,31 @@ def test_check_in_filter(readers, search_set, field, index, shift):
     included = boundary_id in [b.id for b in found(search_set.bookings, "admin", params)]
     assert included == ((shift <= 0) if field == "checkInFrom" else (shift >= 0)), "Model is wrong"
     check_search(readers, search_set, "admin", params)
+
+
+def test_room_number_filter_finds_moved_booking(user_bookings_api, readback_api):
+    """Бронь, перенесённую через PATCH roomNumber, находит фильтр по новому номеру."""
+    start, (room, other_room) = reserve_window(rooms=2)
+    payload = booking_payload_at(room, *window_period(start, 0, 2))
+    created = user_bookings_api.create(payload)
+    assert created.status_code == 201, f"Cannot prepare a booking: {created.text}"
+    booking_id = created.json()["id"]
+    moved = user_bookings_api.update(booking_id, {"roomNumber": other_room})
+    assert moved.status_code == 200, f"Cannot move the booking: {moved.text}"
+
+    def search(**params):
+        response = readback_api.list(name=payload["name"], **params)
+        assert response.status_code == 200, describe_response(response)
+        return [(item["id"], item["roomNumber"]) for item in response.json()["items"]]
+
+    # Контроль: без фильтра по номеру бронь находится, и номер у неё уже новый.
+    assert search() == [(booking_id, other_room)]
+    by_room = search(roomNumber=other_room)
+    assert by_room == [(booking_id, other_room)], (
+        f"Booking {booking_id} moved to room {other_room} by PATCH: "
+        f"filter roomNumber={other_room} found {len(by_room)} booking(s) {by_room}"
+    )
+    assert search(roomNumber=room) == [], f"Booking {booking_id} is still found in room {room}"
 
 
 # --- Фильтры без метки: вся база, все страницы ---------------------------------------------

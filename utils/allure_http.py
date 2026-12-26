@@ -137,6 +137,51 @@ class HttpRecorder:
             step.name = f"{title}: {poll.count} request(s), {(stop - start) / 1000:.1f} s"
             self.reporter.stop_step(uuid, stop=stop, status=status, statusDetails=details)
 
+    def record_together(self, title, replies, timing):
+        """Одновременные запросы (utils/concurrency.py) — один шаг: запрос и ответ каждого
+        и время. Вызывается из основного потока, когда все ответы уже получены."""
+        try:
+            for reply in replies:
+                self._remember_secrets(reply.call.kwargs)
+            self._write_together(title, replies, timing)
+        except Exception as error:  # отчёт не должен менять исход теста
+            warnings.warn(
+                AllureRecordWarning(f"Requests are not recorded: {type(error).__name__}"),
+                stacklevel=2,
+            )
+
+    def _write_together(self, title, replies, timing):
+        uuid = uuid4()
+        name = f"{title} → {', '.join(reply.outcome for reply in replies)}"
+        start = min(reply.sent for reply in replies) // 1_000_000
+        stop = max(reply.received for reply in replies) // 1_000_000
+        self.reporter.start_step(None, uuid, TestStepResult(name=name, start=start))
+        status, details = Status.PASSED, None
+        try:
+            if self.reporter.get_item(uuid) is None:
+                return  # запросы вне теста и фикстуры: прикрепить не к чему
+            for number, reply in enumerate(replies, 1):
+                exchange = Exchange(
+                    reply.request.method,
+                    reply.request.url,
+                    reply.sent,
+                    reply.received,
+                    request=reply.request,
+                    response=reply.response,
+                    error=reply.error,
+                )
+                self._attach(uuid, f"Request {number}", format_request(exchange))
+                if reply.error is None:
+                    self._attach(uuid, f"Response {number}", format_response(exchange))
+                else:
+                    status = Status.BROKEN
+                    message = f"{type(reply.error).__name__}: {reply.error}"
+                    details = details or StatusDetails(message=message)
+                    self._attach(uuid, f"Error {number}", mask(message))
+            self._attach(uuid, "Timing", timing)
+        finally:
+            self.reporter.stop_step(uuid, stop=stop, status=status, statusDetails=details)
+
     @staticmethod
     def _remember_secrets(kwargs):
         """Пароль и пара Basic из запроса маскируются дальше в любом тексте отчёта."""

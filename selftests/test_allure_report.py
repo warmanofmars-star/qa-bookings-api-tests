@@ -40,7 +40,8 @@ import requests
 from api import http_client
 from api.auth_api import AuthApi
 from api.reports_api import ReportsApi
-from selftests.fakes import JWT, STAND, booking_by_id, response
+from selftests.fakes import JWT, STAND, booking_by_id, local_server, response
+from utils.concurrency import run_together
 from utils.contract import check_response
 
 
@@ -122,6 +123,22 @@ def test_polling(monkeypatch):
         requests, "request", lambda *args, **kwargs: response(200, {"status": statuses.pop(0)})
     )
     ReportsApi(STAND, check_contract=False).wait_ready("r1", interval=0.001)
+
+
+def test_together():
+    with local_server() as server:
+        api = AuthApi(server.url, check_contract=False)
+        orders = [
+            {"password": "Round-pass-1", "delay": 0.05, "body": {"accessToken": JWT}},
+            {"password": "Round-pass-1", "delay": 0.05, "status": 409},
+        ]
+        run_together([api.register_call(order) for order in orders], "Round 1 of 5, attempt 1")
+
+
+def test_together_network_error():
+    with local_server() as server:
+        api = AuthApi(server.url, check_contract=False)
+        run_together([api.register_call(order) for order in ({"drop": True}, {"delay": 0.01})])
 """
 
 
@@ -247,6 +264,7 @@ def test_every_failure_has_one_category(run):
         "test_setup_fails": ["Stand and preparation failures"],
         "test_teardown_fails": ["Stand and preparation failures"],
         "test_network_error": ["Stand and preparation failures"],
+        "test_together_network_error": ["Stand and preparation failures"],
     }
 
 
@@ -354,6 +372,33 @@ def test_polling_is_one_step(run):
     assert step["name"].startswith("Wait until report r1 is ready: 6 request(s), ")
     [last] = step["steps"]
     assert '"status": "ready"' in attachments(run, last)["Response"]
+
+
+def test_concurrent_round_is_one_step_with_masked_attachments(run):
+    result = run("test_together")["test_together"]
+    run.outcome.assert_outcomes(passed=1)
+    [step] = result["steps"]
+    assert step["name"] == "Round 1 of 5, attempt 1 → 201, 409 (no error.code)"
+    assert step["stop"] - step["start"] >= 40
+    files = attachments(run, step)
+    assert list(files) == ["Request 1", "Response 1", "Request 2", "Response 2", "Timing"]
+    assert "/api/auth/register" in files["Request 2"] and '"password": "***"' in files["Request 2"]
+    assert files["Response 2"].startswith("409 ")
+    assert "Request 2: sent at +" in files["Timing"] and "overlapped" in files["Timing"]
+    content = b"".join(path.read_bytes() for path in run.folder.iterdir()).decode()
+    assert "Round-pass-1" not in content and "eyJ" not in content
+    assert scan([str(run.folder)]) == 0
+
+
+def test_network_error_of_a_round_is_visible(run):
+    result = run("test_together_network_error")["test_together_network_error"]
+    [step] = result["steps"]
+    assert (step["name"], step["status"]) == (
+        "Concurrent requests → ConnectionError, 201",
+        "broken",
+    )
+    files = attachments(run, step)
+    assert "ConnectionError" in files["Error 1"] and files["Response 2"].startswith("201 ")
 
 
 def test_without_alluredir_nothing_is_written(run, pytester):
