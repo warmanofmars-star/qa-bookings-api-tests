@@ -32,6 +32,15 @@ REGISTRY = r"""
     - test_sample_topic.py::test_known_and_new
     - test_sample_topic.py::test_different
     - test_sample_topic.py::test_fixed
+
+- issue: 34
+  title: one slot is booked twice
+  url: https://example.com/issues/34
+  builds: ["3.1.0-rc"]
+  intermittent: true
+  match: never
+  tests:
+    - test_sample_topic.py::test_race
 """
 SAMPLE = """
 import pytest
@@ -68,6 +77,10 @@ def test_different():
 
 
 def test_fixed():
+    get()
+
+
+def test_race():
     get()
 
 
@@ -207,6 +220,19 @@ def test_other_verdicts_are_failed_with_registry_text(run, test, text):
     assert result["status"] == "failed"
     assert text in result["statusDetails"]["message"]
     assert [link["url"] for link in result["links"]] == ["https://example.com/issues/1"]
+
+
+def test_not_reproduced_defect_is_passed_with_step_and_link(run):
+    result = run("test_race")["test_race"]
+    run.outcome.assert_outcomes(passed=1)
+    assert result["status"] == "passed"
+    [step] = result["steps"]
+    assert (step["name"], step["status"]) == (
+        "Known defect #34 was not reproduced in this run on 3.1.0-rc",
+        "passed",
+    )
+    [link] = result["links"]
+    assert (link["type"], link["url"]) == ("issue", "https://example.com/issues/34")
 
 
 def test_statuses_do_not_depend_on_plugin_order(run, pytester):

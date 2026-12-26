@@ -24,9 +24,16 @@ import pytest
 import requests
 from allure_commons import hookimpl as allure_hookimpl
 from allure_commons.logger import AllureFileLogger
-from allure_commons.model2 import Label, Link, Parameter, Status, StatusDetails
+from allure_commons.model2 import (
+    Label,
+    Link,
+    Parameter,
+    Status,
+    StatusDetails,
+    TestStepResult,
+)
 from allure_commons.types import AttachmentType, LabelType, LinkType
-from allure_commons.utils import md5, represent, uuid4
+from allure_commons.utils import md5, now, represent, uuid4
 
 from api import http_client
 from config import BASE_URL
@@ -294,7 +301,11 @@ class AllureReportPlugin:
 
     @staticmethod
     def _apply_verdict(item, result):
-        """Решение реестра: ссылки на issue; кроме xfailed — failed с текстом реестра."""
+        """Решение реестра: ссылки на issue и текст.
+
+        xfailed — статус уже стоит; not reproduced — passed и шаг с текстом реестра;
+        остальное — failed с текстом реестра.
+        """
         verdict = item.stash.get(VERDICT, None)
         if verdict is None:
             return
@@ -303,6 +314,13 @@ class AllureReportPlugin:
             result.links.append(Link(LinkType.ISSUE, defect.url, name))
         if verdict.kind == "xfailed":
             return  # статус skipped и причину уже поставил allure-pytest
+        if verdict.kind == "not reproduced":
+            time = now()
+            name = verdict.text[:1].upper() + verdict.text[1:]
+            result.steps.append(
+                TestStepResult(name=name, status=Status.PASSED, start=time, stop=time)
+            )
+            return
         details = result.statusDetails or StatusDetails()
         original = f"\n\n{details.message}" if details.message else ""
         result.status = Status.FAILED

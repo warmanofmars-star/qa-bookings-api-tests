@@ -5,6 +5,7 @@
 """
 
 import threading
+from pathlib import Path
 
 import pytest
 import requests
@@ -16,16 +17,25 @@ from tests.test_bookings_db import assert_document
 from utils import concurrency
 from utils.concurrency import (
     MS,
+    ROUNDS,
+    ROUNDS_VARIABLE,
     ConcurrencyNotMeasured,
     Reply,
     Round,
     assert_one_winner,
     counted_rounds,
     overlapped,
+    required_rounds,
     run_together,
 )
 
 PATH = "/api/bookings"
+
+
+@pytest.fixture(autouse=True)
+def default_rounds(monkeypatch):
+    """Число раундов по умолчанию, даже если в окружении задано другое."""
+    monkeypatch.delenv(ROUNDS_VARIABLE, raising=False)
 
 
 @pytest.fixture
@@ -165,16 +175,48 @@ def test_uncounted_rounds_are_repeated_with_new_data(play):
 
 
 def test_no_extra_rounds_after_the_last_one(play):
-    assert play([True] * 20) == ([(n, n, n) for n in range(1, 6)], 5)
+    assert play([True] * 20, rounds=5) == ([(n, n, n) for n in range(1, 6)], 5)
 
 
 def test_exhausted_attempts_are_a_measurement_error(play):
     with pytest.raises(ConcurrencyNotMeasured) as caught:
-        play([True, True, True, True] + [False] * 20)
+        play([True, True, True, True] + [False] * 20, rounds=5)
 
     assert not isinstance(caught.value, AssertionError)
     assert "overlapped in 4 of 5 required rounds after 15 attempts" in str(caught.value)
     assert (len(play.played), len(play.attempts)) == (4, 15)
+
+
+def test_default_number_of_rounds(play):
+    assert required_rounds() == ROUNDS == 20
+    played, attempts = play([True] * 100)
+    assert (len(played), attempts) == (20, 20)
+
+
+def test_number_of_rounds_from_environment(play, monkeypatch):
+    # Предел попыток растёт вместе с числом раундов: 3 попытки на раунд.
+    monkeypatch.setenv(ROUNDS_VARIABLE, "100")
+    assert len(play([True] * 200)[0]) == 100
+    with pytest.raises(ConcurrencyNotMeasured, match="in 0 of 100 .* after 300 attempts"):
+        play([False] * 400)
+
+
+@pytest.mark.parametrize("value", ["", "0", "-5", "2.5", "many", "1_0"])
+def test_wrong_number_of_rounds_is_an_error(monkeypatch, value):
+    monkeypatch.setenv(ROUNDS_VARIABLE, value)
+    with pytest.raises(ValueError) as caught:
+        required_rounds()
+    assert f"CONCURRENCY_ROUNDS={value!r}: expected a whole number" in str(caught.value)
+
+
+def test_wrong_number_of_rounds_stops_the_run_before_tests(pytester, monkeypatch):
+    # Настоящий tests/conftest.py: ошибка одна, до сборки тестов и обращения к стенду.
+    monkeypatch.setenv(ROUNDS_VARIABLE, "many")
+    monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parent.parent))
+    pytester.makepyfile("def test_x(): pass")
+    result = pytester.runpytest_subprocess("-p", "tests.conftest")
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    result.stderr.fnmatch_lines(["ERROR: CONCURRENCY_ROUNDS='many': expected a whole number*"])
 
 
 # --- Итог раунда --------------------------------------------------------------------------
@@ -300,7 +342,7 @@ def test_other_failure_matches_no_entry(args):
 
 def test_measurement_error_matches_no_entry(play):
     with pytest.raises(ConcurrencyNotMeasured) as caught:
-        play([False] * 15)
+        play([False] * 60)
     assert matching(str(caught.value)) == []
 
 
