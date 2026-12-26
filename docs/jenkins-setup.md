@@ -11,7 +11,9 @@
 
 Отчёты: Jenkins работает с Docker хоста, поэтому монтирование `./reports` указывало бы на папку хоста, а не на workspace. Его нет: `ci/run.sh` забирает JUnit XML и результаты Allure из контейнера тестов через `docker cp` в `reports/` workspace.
 
-## Доступ к приватному репозиторию
+## Доступ к репозиторию
+
+Репозиторий публичный, прочитать его можно и без токена. Токен всё равно оставлен: анонимные запросы GitHub ограничивает строже, чем запросы со входом, а если репозиторий снова закроют, job не придётся менять. Прав на запись у токена нет.
 
 1. GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token:
    - Repository access: **Only select repositories** → этот репозиторий;
@@ -67,7 +69,7 @@ Dev-домен постоянный: Payload URL настраивается од
 3. Плагин публикует только проверенную папку. Ссылка **Allure Report** — на странице сборки; в блоке Environment — обе сборки стенда и `ci.build` (имя job и номер сборки Jenkins).
 4. В `post` папки результатов и `allure-report` удаляются из workspace: отчёт уже лежит в папке сборки.
 
-Отчёт хранится у последних **10** сборок (`artifactNumToKeepStr`), сами сборки с логом и JUnit — у последних 30. Наружу отчёт не публикуется: его видят только пользователи этого Jenkins.
+Отчёт хранится у последних **10** сборок (`artifactNumToKeepStr`), сами сборки с логом и JUnit — у последних 30. Jenkins наружу отчёт не публикует: его видят только пользователи этого Jenkins. Общедоступный [живой отчёт](https://warmanofmars-star.github.io/qa-bookings-api-tests/) публикует GitHub Actions: [github-actions.md](github-actions.md#живой-отчёт-на-github-pages).
 
 ## Стадии и статусы
 
@@ -115,7 +117,7 @@ Dev-домен постоянный: Payload URL настраивается од
 | `COMPOSE_PROJECT_NAME='…': нужно имя с префиксом qabt-ci-` | имя проекта пустое или чужое | не переопределять `COMPOSE_PROJECT_NAME` в job |
 | `dependency failed to start: container … is unhealthy` → код 2 | API не дождался mongo или не стартовал | смотреть логи API и mongo в конце стадии |
 | `stand is not ready: …/ready is unavailable` → код 2 | тесты не видят API (неверный `BASE_URL`) | проверить `compose.ci.yaml` и переменные job |
-| `Couldn't find any revision to build` / `Authentication failed` | нет доступа к репозиторию | credentials `github-qa-bookings`, срок и права токена, Branch Specifier |
+| `Couldn't find any revision to build` / `Authentication failed` | GitHub не принял токен (просроченный не подходит и для публичного репозитория) или нет такой ветки | credentials `github-qa-bookings`, срок и права токена, Branch Specifier |
 | вебхук: `404` или нет сборки после push | неверный Payload URL или туннель ngrok не запущен | URL `https://<домен>.ngrok-free.dev/github-webhook/`; туннель запущен (`ngrok http 8081 --url …`); триггер в job, первая сборка вручную |
 | `Scripts not permitted to use method …` | песочница Groovy | Manage Jenkins → In-process Script Approval |
 | `Allure: в результатах найдены секреты` | в результат теста попал токен или пароль без маскировки | в логе стадии — файл и вид; исправить `utils/masking.py` или тест. Повторить локально: [development.md](development.md#отчёт-allure), «Отчёт Allure», шаг 3 |
