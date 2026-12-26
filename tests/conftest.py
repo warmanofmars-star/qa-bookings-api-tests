@@ -13,6 +13,7 @@ from config import ADMIN, BASE_URL, MONGO_URL, OTHER_USER, USER
 from data.builders import booking_payload, user_payload
 from db.bookings_db import BookingsDb
 from db.users_db import UnsafeDelete, UsersDb
+from utils.concurrency import required_rounds
 
 # Отложенная проверка контракта (tests/contract_check.py) и реестр известных
 # дефектов (tests/known_defects.yaml): знакомые падения → xfailed.
@@ -24,6 +25,19 @@ pytest_plugins = [
     "tests.stand_check",
     "tests.allure_report",
 ]
+
+
+def pytest_configure():
+    """Неверное CONCURRENCY_ROUNDS — одна ошибка до запуска, а не падение каждого теста."""
+    try:
+        required_rounds()
+    except ValueError as error:
+        raise pytest.UsageError(str(error)) from None
+
+
+def pytest_report_header():
+    return f"concurrent requests: {required_rounds()} counted rounds per test"
+
 
 # Заведомо невалидный Bearer-токен: похож на JWT, но подпись не сходится.
 INVALID_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhdXRvdGVzdCJ9.invalid-signature"

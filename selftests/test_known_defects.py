@@ -46,6 +46,7 @@ SAMPLE = """
 import pytest
 
 from selftests.fakes import booking_by_id
+from utils.concurrency import ConcurrencyNotMeasured
 from utils.contract import check_response
 
 
@@ -78,6 +79,10 @@ def test_own_check_fails():
 def test_leak():
     get(totalPrice="160.00")
     assert False, "Expected status 404, got 200"
+
+
+def test_not_measured():
+    raise ConcurrencyNotMeasured("Concurrency is not measured")
 
 
 def test_login_defect():
@@ -234,6 +239,101 @@ def test_registry_is_not_applied_to_other_builds(run):
     result.stdout.fnmatch_lines(["known defects: no entries for build 3.0.0, registry not applied"])
 
 
+# --- Плавающие дефекты: intermittent -------------------------------------------------
+
+INTERMITTENT = r"""
+- issue: 34
+  title: one slot is booked twice
+  url: https://example.com/issues/34
+  builds: ["3.1.0-rc"]
+  intermittent: true
+  match: Expected status 404, got 200
+  tests:
+    - test_sample.py::test_leak
+    - test_sample.py::test_fixed
+    - test_sample.py::test_other_failure
+    - test_sample.py::test_not_measured
+    - test_sample.py::test_price_contract
+
+- issue: 1
+  title: totalPrice is a string
+  url: https://example.com/issues/1
+  builds: ["3.1.0-rc"]
+  contract: "at totalPrice: .* is not of type"
+  tests:
+    - test_sample.py::test_price_and_more
+"""
+
+
+def test_passed_intermittent_is_not_reproduced(run):
+    result = run("test_fixed", registry=INTERMITTENT)
+    result.assert_outcomes(passed=1)
+    assert result.ret == pytest.ExitCode.OK
+    result.stdout.fnmatch_lines(
+        [
+            "issue *xfailed *unexpected *new *fixed *not reproduced *title",
+            "#34 * 0 * 0 * 0 * 0 * 1  one slot is booked twice",
+            "  test_sample.py::test_fixed: #34 not reproduced",
+        ]
+    )
+    assert "looks fixed" not in result.stdout.str()
+
+
+def test_intermittent_with_known_cause_is_xfailed(run):
+    result = run("test_leak", registry=INTERMITTENT)
+    result.assert_outcomes(xfailed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "#34 * 1 * 0 * 0 * 0 * 0  one slot is booked twice",
+            "XFAIL *test_leak - known defect #34: *",
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    "test",
+    ["test_other_failure", "test_not_measured", "test_price_contract"],
+    ids=["other-cause", "measurement-error", "contract-only"],
+)
+def test_intermittent_with_other_cause_stays_failed(run, test):
+    result = run(test, registry=INTERMITTENT)
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(
+        ["*expected known defect #34, but the failure is different — investigate*"]
+    )
+
+
+def test_intermittent_with_new_violation_stays_failed(run):
+    # Причина #34 известна, но нарушение контракта не объясняет ни одна запись.
+    registry = INTERMITTENT.replace("at totalPrice", "at otherField")
+    result = run("test_leak", registry=registry)
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["*new contract violation next to known defect #34 — *"])
+
+
+@pytest.mark.parametrize("value", ["", "intermittent: false"], ids=["absent", "false"])
+def test_passed_ordinary_entry_still_looks_fixed(run, value):
+    registry = INTERMITTENT.replace("intermittent: true", value)
+    result = run("test_fixed", registry=registry)
+    result.assert_outcomes(failed=1)
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    result.stdout.fnmatch_lines(["#34 looks fixed on 3.1.0-rc: test passed — close the issue *"])
+
+
+def test_passed_test_of_both_kinds_looks_fixed(run):
+    # Тест в обычной и в плавающей записи: обычная остаётся строгой.
+    registry = INTERMITTENT.replace("test_price_and_more", "test_fixed")
+    result = run("test_fixed", registry=registry)
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["#1 looks fixed on 3.1.0-rc: test passed — close the issue *"])
+    assert "#34 looks fixed" not in result.stdout.str()
+
+
+def test_only_races_are_intermittent_in_the_registry():
+    entries = known_defects.load_registry()
+    assert [entry.issue for entry in entries if entry.intermittent] == [34, 35, 36]
+
+
 @pytest.mark.parametrize(
     ("registry", "error"),
     [
@@ -251,8 +351,25 @@ def test_registry_is_not_applied_to_other_builds(run):
         ),
         ("- {issue: 1, title: t, url: u, match: x}", "missing fields ['builds', 'tests']"),
         ("issue: 1", "expected a list of defects"),
+        (
+            "- {issue: 1, title: t, url: u, builds: [x], tests: [a], match: x, "
+            "intermittent: 'yes'}",
+            "(#1): intermittent must be true or false, got 'yes'",
+        ),
+        (
+            "- {issue: 1, title: t, url: u, builds: [x], tests: [a], match: x, intermittent: }",
+            "intermittent must be true or false, got None",
+        ),
     ],
-    ids=["no-patterns", "bad-regex", "empty-match", "missing-fields", "not-a-list"],
+    ids=[
+        "no-patterns",
+        "bad-regex",
+        "empty-match",
+        "missing-fields",
+        "not-a-list",
+        "text-intermittent",
+        "empty-intermittent",
+    ],
 )
 def test_broken_registry_stops_the_run(run, registry, error):
     result = run("test_fixed", registry=registry)

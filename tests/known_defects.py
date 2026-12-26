@@ -16,6 +16,9 @@ b) КАЖДОЕ нарушение контракта, собранное в т�
 Не выполнено a) → failed «failure is different — investigate»; не выполнено b) →
 failed «new contract violation next to known defect #N» со списком необъяснённых
 нарушений; тест прошёл → failed «looks fixed»: issue пора закрыть, запись — удалить.
+Исключение — запись с intermittent: true (дефект зависит от времени и срабатывает не в
+каждом прогоне): прошедший тест остаётся passed, в сводке — «not reproduced». На
+падения поле не влияет: a) и b) проверяются так же.
 На других сборках запись не действует. Выключить реестр: --no-known-defects
 или KNOWN_DEFECTS=off.
 
@@ -63,6 +66,7 @@ class Defect:
     match: tuple  # шаблоны первичной причины; совпадение по любому из них
     contract: tuple  # шаблоны нарушений контракта, которые вызывает дефект
     tests: tuple
+    intermittent: bool = False  # зависит от времени: прохождение теста — не «looks fixed»
 
     @property
     def reason(self):
@@ -88,7 +92,7 @@ class Defect:
 class Verdict:
     """Решение реестра по тесту — для отчёта Allure (tests/allure_report.py)."""
 
-    kind: str  # xfailed, unexpected, new или fixed — как в итоговой сводке
+    kind: str  # xfailed, unexpected, new, fixed или not reproduced — как в итоговой сводке
     defects: tuple
     text: str
 
@@ -135,6 +139,11 @@ def load_registry(path=None):
             raise pytest.UsageError(f"{where}: builds and tests must be filled")
         if not any(field in entry for field in PATTERN_FIELDS):
             raise pytest.UsageError(f"{where}: at least one of {list(PATTERN_FIELDS)} is required")
+        intermittent = entry.get("intermittent", False)
+        if not isinstance(intermittent, bool):
+            raise pytest.UsageError(
+                f"{where}: intermittent must be true or false, got {intermittent!r}"
+            )
         patterns = {
             field: compile_patterns(entry[field], field, where) if field in entry else ()
             for field in PATTERN_FIELDS
@@ -146,6 +155,7 @@ def load_registry(path=None):
                 url=entry["url"],
                 builds=tuple(str(build) for build in entry["builds"]),
                 tests=tuple(entry["tests"]),
+                intermittent=intermittent,
                 **patterns,
             )
         )
@@ -237,7 +247,8 @@ class KnownDefectsPlugin:
         self.collected = set()
         self.version = None
         self.counts = {defect.issue: Counter() for defect in self.defects}
-        self.attention = []  # (node id, пояснение) для сводки: unexpected и fixed
+        self.attention = []  # (node id, пояснение) для сводки: unexpected, new и fixed
+        self.not_reproduced = []  # то же для плавающих дефектов: не ошибка, сборка зелёная
 
     def defects_of(self, node_id):
         """Записи теста: по точному id и по id без параметров, без повторов."""
@@ -330,6 +341,12 @@ class KnownDefectsPlugin:
             return
 
         if report.passed:
+            # Тест есть и в обычной записи — прохождение строгое, как у неё.
+            strict = [d for d in defects if not d.intermittent]
+            if not strict:
+                self._not_reproduced(defects, item)
+                return
+            defects = strict
             messages = [
                 f"#{d.issue} looks fixed on {self.version}: test passed — "
                 f"close the issue and remove it from {REGISTRY_FILE.name}"
@@ -382,6 +399,15 @@ class KnownDefectsPlugin:
         for defect in known:
             self.counts[defect.issue]["xfailed"] += 1
 
+    def _not_reproduced(self, defects, item):
+        """Плавающий дефект не проявился: тест остаётся passed, но это видно в отчётах."""
+        issues = ", ".join(f"#{d.issue}" for d in defects)
+        text = f"known defect {issues} was not reproduced in this run on {self.version}"
+        item.stash[VERDICT] = Verdict("not reproduced", tuple(defects), text)
+        for defect in defects:
+            self.counts[defect.issue]["not reproduced"] += 1
+        self.not_reproduced.append((item.nodeid, f"{issues} not reproduced"))
+
     def _count(self, defects, kind, item, messages):
         item.stash[VERDICT] = Verdict(kind, tuple(defects), "\n".join(messages))
         for defect in defects:
@@ -401,17 +427,20 @@ class KnownDefectsPlugin:
             return
         terminalreporter.write_sep("=", f"known defects on {self.version}")
         terminalreporter.write_line(
-            f"{'issue':<6} {'xfailed':>7} {'unexpected':>10} {'new':>3} {'fixed':>5}  title"
+            f"{'issue':<6} {'xfailed':>7} {'unexpected':>10} {'new':>3} {'fixed':>5} "
+            f"{'not reproduced':>14}  title"
         )
         for defect in active:
             counts = self.counts[defect.issue]
             terminalreporter.write_line(
                 f"{'#' + str(defect.issue):<6} {counts['xfailed']:>7} "
-                f"{counts['unexpected']:>10} {counts['new']:>3} {counts['fixed']:>5}  "
-                f"{defect.title}"
+                f"{counts['unexpected']:>10} {counts['new']:>3} {counts['fixed']:>5} "
+                f"{counts['not reproduced']:>14}  {defect.title}"
             )
         for node_id, message in self.attention:
             terminalreporter.write_line(f"  {node_id}: {message}", red=True)
+        for node_id, message in self.not_reproduced:
+            terminalreporter.write_line(f"  {node_id}: {message}", yellow=True)
 
 
 def registry_disabled(config):

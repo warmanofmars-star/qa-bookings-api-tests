@@ -20,6 +20,11 @@
 #              которой ВСЕ параметры падают по этой причине: прошедший параметр даст
 #              «looks fixed», чужая причина — «failure is different». Тест может быть в
 #              записи целиком, а отдельный его параметр — точным id в другой записи.
+#   intermittent — необязательно, true или false (по умолчанию false). true — только для
+#              дефекта, который зависит от времени (гонка) и срабатывает не в каждом
+#              прогоне: прошедший тест остаётся passed и попадает в сводку как «not
+#              reproduced». Падения проверяются так же строго. Как подтвердить
+#              исправление — docs/development.md.
 # match и contract необязательны по отдельности, но хотя бы одно поле нужно.
 #
 # Тест из записи — xfailed, только если
@@ -196,6 +201,7 @@
   title: concurrent POST, PATCH and PUT book one slot twice (BR-04)
   url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/34
   builds: ["3.0.0", "3.1.0-rc"]
+  intermittent: true
   # Оба одновременных запроса успешны (201 и 201 или 200 и 200), и в слоте две активные
   # брони. Другой код любого ответа, другое число броней, ошибка замера («Concurrency is
   # not measured») и исключение потока не совпадут. Тела ответов — корректные Booking:
@@ -211,6 +217,7 @@
   title: concurrent registrations with one e-mail create two users
   url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/35
   builds: ["3.0.0", "3.1.0-rc"]
+  intermittent: true
   # Оба ответа 201, и в базе два пользователя с этим e-mail.
   match: |-
     \ARound \d+ of \d+ \(attempt \d+\): concurrent requests broke the rule\.\n  Answers: expected one 201 and one 409 EMAIL_ALREADY_REGISTERED, got 201 and 201\n  On the server: expected 1 user\(s\) with this e-mail, found 2 user\(s\) with this e-mail \(
@@ -221,6 +228,7 @@
   title: two concurrent confirmations of one booking both return 200 (BR-06)
   url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/36
   builds: ["3.0.0", "3.1.0-rc"]
+  intermittent: true
   # Оба ответа 200, статус на сервере — confirmed. Другой статус — другой дефект.
   match: |-
     \ARound \d+ of \d+ \(attempt \d+\): concurrent requests broke the rule\.\n  Answers: expected one 200 and one 409 INVALID_STATUS_TRANSITION, got 200 and 200\n  On the server: expected status confirmed, found status confirmed \(

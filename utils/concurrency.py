@@ -9,8 +9,13 @@ run_together() отправляет каждый запрос из своего 
 засчитан, только если последний запрос ушёл раньше, чем пришёл первый ответ.
 counted_rounds() повторяет незасчитанные раунды, но не бесконечно: не набралось —
 ConcurrencyNotMeasured, то есть ошибка замера, а не дефект сервера.
+
+Гонка срабатывает не в каждом раунде, поэтому раундов много: по умолчанию ROUNDS,
+другое число — переменная окружения CONCURRENCY_ROUNDS (docs/development.md).
 """
 
+import os
+import re
 import threading
 import time
 from collections import Counter
@@ -23,8 +28,9 @@ import requests
 from api import http_client
 
 BARRIER_TIMEOUT = 5  # секунд: сколько поток ждёт остальных
-ROUNDS = 5
-MAX_ATTEMPTS = 15
+ROUNDS = 20  # почему столько — docs/COVERAGE.md, раздел 6
+ATTEMPTS_PER_ROUND = 3  # предел попыток: 60 на 20 раундов
+ROUNDS_VARIABLE = "CONCURRENCY_ROUNDS"
 MS = 1_000_000  # наносекунд в миллисекунде
 
 
@@ -157,6 +163,19 @@ def run_together(calls, title="Concurrent requests", barrier_timeout=BARRIER_TIM
     return replies
 
 
+def required_rounds():
+    """Число засчитанных раундов: CONCURRENCY_ROUNDS или ROUNDS; неверное — ValueError."""
+    value = os.getenv(ROUNDS_VARIABLE)
+    if value is None:
+        return ROUNDS
+    if not re.fullmatch(r"[1-9][0-9]*", value.strip()):
+        raise ValueError(
+            f"{ROUNDS_VARIABLE}={value!r}: expected a whole number of rounds, 1 or more "
+            f"(unset the variable to use the default, {ROUNDS})"
+        )
+    return int(value)
+
+
 @dataclass
 class Round:
     """Засчитанный раунд; data — то, что вернул prepare() вместе с запросами."""
@@ -168,8 +187,13 @@ class Round:
     data: object
 
 
-def counted_rounds(prepare, rounds=ROUNDS, max_attempts=MAX_ATTEMPTS):
-    """Засчитанные раунды по одному; prepare() → (запросы, данные) — новые на каждую попытку."""
+def counted_rounds(prepare, rounds=None):
+    """Засчитанные раунды по одному; prepare() → (запросы, данные) — новые на каждую попытку.
+
+    rounds=None — required_rounds().
+    """
+    rounds = required_rounds() if rounds is None else rounds
+    max_attempts = rounds * ATTEMPTS_PER_ROUND
     counted = 0
     for attempt in range(1, max_attempts + 1):
         calls, data = prepare()

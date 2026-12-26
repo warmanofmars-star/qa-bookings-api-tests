@@ -29,7 +29,7 @@ The full map of rules and tests is in [docs/COVERAGE.md](docs/COVERAGE.md).
 ## What makes this project interesting
 
 - **Contract check in the API clients.** Responses are compared with the [OpenAPI contract](contracts/openapi.yaml). A test reports the broken business rule first and the contract violations after it: [utils/contract.py](utils/contract.py), [tests/contract_check.py](tests/contract_check.py).
-- **Registry of known defects.** A test becomes `xfail` only if it fails for the recorded reason. If it fails differently or starts to pass, the run is red: [tests/known_defects.yaml](tests/known_defects.yaml), [tests/known_defects.py](tests/known_defects.py).
+- **Registry of known defects.** A test becomes `xfail` only if it fails for the recorded reason. If it fails differently or starts to pass, the run is red. The only exception is a defect that depends on timing (#34, #35, #36): if its test passes, the run stays green and the summary says "not reproduced": [tests/known_defects.yaml](tests/known_defects.yaml), [tests/known_defects.py](tests/known_defects.py).
 - **Two builds, one test suite.** The same tests run on the stable build 3.0.0 and the release candidate 3.1.0-rc: [compose.tests.yaml](compose.tests.yaml).
 - **Pairwise testing for search.** 36 rows cover every pair of values of 8 factors (user, filters, sort, page). A small model calculates the expected page: [data/search_pairwise.csv](data/search_pairwise.csv), [utils/search_model.py](utils/search_model.py).
 - **Checks in MongoDB.** After `DELETE` a test looks for the document in the database. This check catches defect #6. After `PATCH` and `PUT` it compares values and types, and this catches #37: [tests/test_bookings_db.py](tests/test_bookings_db.py).
@@ -64,7 +64,7 @@ Results on 26 December 2026, from [docs/COVERAGE.md](docs/COVERAGE.md):
 | 3.0.0 | 521 | 515 | 6 | 0 |
 | 3.1.0-rc | 521 | 442 | 79 | 0 |
 
-Here `xfailed` means "a known defect is still there". It does not mean a flaky test. One defect can affect many tests: #2 alone explains 47 of the 79.
+Here `xfailed` means "a known defect is still there". It does not mean a flaky test. The number of `xfailed` can be slightly lower if a race condition (#34, #35, #36) does not show up in a run: such a test counts as passed. One defect can affect many tests: #2 alone explains 47 of the 79.
 
 ## Tech stack
 
@@ -142,4 +142,11 @@ The API contract, `contracts/openapi.yaml`, was written by the course instructor
 - [Jenkins setup](docs/jenkins-setup.md) (in Russian)
 - [GitHub Actions: images and reports](docs/github-actions.md) (in Russian)
 
-<!-- translations: README.md=cefc14985455 README.ru.md=8480bfad046c -->
+## License
+
+The code in this repository is licensed under the [Apache License 2.0](LICENSE).
+
+- `contracts/openapi.yaml` was written by the course instructor and is not covered by this license.
+- The Docker images of the application are not published.
+
+<!-- translations: README.md=e8b943402d70 README.ru.md=9b94e37e6232 -->
