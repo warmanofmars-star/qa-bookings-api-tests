@@ -5,6 +5,8 @@
 [![lint](https://github.com/warmanofmars-star/qa-bookings-api-tests/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/warmanofmars-star/qa-bookings-api-tests/actions/workflows/lint.yml)
 [![api-tests](https://github.com/warmanofmars-star/qa-bookings-api-tests/actions/workflows/api-tests.yml/badge.svg?branch=main)](https://github.com/warmanofmars-star/qa-bookings-api-tests/actions/workflows/api-tests.yml)
 
+**[Живой отчёт Allure](https://warmanofmars-star.github.io/qa-bookings-api-tests/)**: результаты последнего опубликованного прогона на `main`, обе сборки.
+
 Автотесты API для QA Bookings — системы бронирования отеля на 50 номеров.
 QA Bookings — учебное приложение, а не настоящий продукт. Я начал этот проект на курсе по автоматизации тестирования, а потом продолжил его самостоятельно.
 Тесты написаны по принципу чёрного ящика: ожидаемые результаты взяты из требований и контракта OpenAPI, а не из кода сервера.
@@ -57,7 +59,7 @@ QA Bookings — учебное приложение, а не настоящий 
 
 ## Текущие результаты
 
-Результаты на 26 декабря 2026 года, из [docs/COVERAGE.md](docs/COVERAGE.md):
+Самые свежие числа — в [живом отчёте Allure](https://warmanofmars-star.github.io/qa-bookings-api-tests/). В таблице — результаты на 26 декабря 2026 года, из [docs/COVERAGE.md](docs/COVERAGE.md):
 
 | Сборка | Тесты | Прошли | xfailed | Упали |
 |---|---|---|---|---|
@@ -76,11 +78,13 @@ Python 3.14, pytest, requests, jsonschema, PyMongo, Allure, Docker Compose, GitH
 flowchart LR
     A[pre-push hook] --> B[GitHub Actions]
     B --> C[merge to main]
-    C --> D[Jenkins]
-    D --> E[Allure report]
+    C --> D[GitHub Actions on main]
+    D --> E[Allure report on GitHub Pages]
+    C --> F[local Jenkins]
+    F --> G[Allure report in Jenkins]
 ```
 
-Хук pre-push запускает все API-тесты на локальной сборке 3.0.0. GitHub Actions для каждого pull request запускает линтеры, selftests и API-тесты на обеих сборках. После слияния вебхук запускает те же тесты в локальном Jenkins, который публикует отчёт Allure. GitHub Actions тоже сохраняет отчёт Allure — как артефакт.
+Хук pre-push запускает все API-тесты на локальной сборке 3.0.0. GitHub Actions для каждого pull request запускает линтеры, selftests и API-тесты на обеих сборках. После слияния тесты идут ещё раз на `main`, и GitHub Actions публикует отчёт Allure на GitHub Pages, в том числе при упавших тестах. Вебхук запускает те же тесты в локальном Jenkins, который хранит свой отчёт Allure у себя. Каждый прогон GitHub Actions, включая pull request, ещё и сохраняет отчёт как артефакт.
 
 ## Структура проекта
 

@@ -5,6 +5,8 @@ English | [Русский](README.ru.md)
 [![lint](https://github.com/warmanofmars-star/qa-bookings-api-tests/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/warmanofmars-star/qa-bookings-api-tests/actions/workflows/lint.yml)
 [![api-tests](https://github.com/warmanofmars-star/qa-bookings-api-tests/actions/workflows/api-tests.yml/badge.svg?branch=main)](https://github.com/warmanofmars-star/qa-bookings-api-tests/actions/workflows/api-tests.yml)
 
+**[Live Allure report](https://warmanofmars-star.github.io/qa-bookings-api-tests/)**: results of the latest published run on `main`, both builds.
+
 Automated API tests for QA Bookings, a hotel booking system with 50 rooms.
 QA Bookings is a training application, not a real product. I started this project on a QA automation course and then continued it on my own.
 The tests are black-box: expected results come from the requirements and the OpenAPI contract, not from the server code.
@@ -57,7 +59,7 @@ The full map of rules and tests is in [docs/COVERAGE.md](docs/COVERAGE.md).
 
 ## Current results
 
-Results on 26 December 2026, from [docs/COVERAGE.md](docs/COVERAGE.md):
+The newest numbers are in the [live Allure report](https://warmanofmars-star.github.io/qa-bookings-api-tests/). The table shows the results on 26 December 2026, from [docs/COVERAGE.md](docs/COVERAGE.md):
 
 | Build | Tests | Passed | xfailed | Failed |
 |---|---|---|---|---|
@@ -76,11 +78,13 @@ Python 3.14, pytest, requests, jsonschema, PyMongo, Allure, Docker Compose, GitH
 flowchart LR
     A[pre-push hook] --> B[GitHub Actions]
     B --> C[merge to main]
-    C --> D[Jenkins]
-    D --> E[Allure report]
+    C --> D[GitHub Actions on main]
+    D --> E[Allure report on GitHub Pages]
+    C --> F[local Jenkins]
+    F --> G[Allure report in Jenkins]
 ```
 
-The pre-push hook runs all API tests on the local 3.0.0 build. GitHub Actions runs linters, selftests and the API tests on both builds for each pull request. After a merge, a webhook starts the same tests in a local Jenkins, which publishes an Allure report. GitHub Actions also saves an Allure report as an artifact.
+The pre-push hook runs all API tests on the local 3.0.0 build. GitHub Actions runs linters, selftests and the API tests on both builds for each pull request. After a merge, the tests run again on `main`, and GitHub Actions publishes the Allure report on GitHub Pages, also when tests fail. A webhook starts the same tests in a local Jenkins, which keeps its own Allure report on that machine. Each GitHub Actions run, pull requests included, also saves the report as an artifact.
 
 ## Project structure
 
@@ -149,4 +153,4 @@ The code in this repository is licensed under the [Apache License 2.0](LICENSE).
 - `contracts/openapi.yaml` was written by the course instructor and is not covered by this license.
 - The Docker images of the application are not published.
 
-<!-- translations: README.md=e8b943402d70 README.ru.md=9b94e37e6232 -->
+<!-- translations: README.md=3c2fbd030430 README.ru.md=14781ddbaea8 -->

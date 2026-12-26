@@ -128,9 +128,9 @@ allure serve allure-results
 allure generate allure-results -o allure-report --clean; allure open allure-report
 ```
 
-`index.html` двойным щелчком не откроется: отчёту нужен веб-сервер, его запускают `allure serve` и `allure open`. Без сервера открывается отчёт одним файлом: `allure generate allure-results -o allure-report --clean --single-file`; такой же собирает GitHub Actions. Папки `allure-results/` и `allure-report/` не попадают в git и в Docker-образ.
+`index.html` двойным щелчком не откроется: отчёту нужен веб-сервер, его запускают `allure serve` и `allure open`. Без сервера открывается отчёт одним файлом: `allure generate allure-results -o allure-report --clean --single-file`; такой же GitHub Actions сохраняет в артефакт. Папки `allure-results/` и `allure-report/` не попадают в git и в Docker-образ.
 
-**Готовый отчёт из CI.** Jenkins: ссылка **Allure Report** на странице сборки (последние 10 сборок). GitHub Actions: артефакт `allure-report` прогона (7 дней), распаковать и открыть `index.html`. В обоих случаях результаты сначала проверяются на секреты: найдены — отчёта нет, сборка красная.
+**Готовый отчёт из CI.** Jenkins: ссылка **Allure Report** на странице сборки (последние 10 сборок). GitHub Actions: последний отчёт с `main` — на [GitHub Pages](https://warmanofmars-star.github.io/qa-bookings-api-tests/), без входа в GitHub; отчёт любого прогона, в том числе PR, — артефакт `allure-report` (7 дней), распаковать и открыть `index.html`. Во всех случаях результаты сначала проверяются на секреты: найдены — отчёта нет, сборка красная.
 
 | Где в отчёте | Что там |
 |---|---|
@@ -166,7 +166,7 @@ sh ci/run.sh stable; sh ci/run.sh rc; sh ci/run.sh report; sh ci/run.sh down
 |---|---|---|---|
 | хук pre-commit / pre-push | `git commit` / `git push` | ваш компьютер | ruff и проверки файлов; перед push — все тесты на рабочем стенде (см. [«Разработка»](#разработка)) |
 | `lint.yml` | pull request, push в `main` | GitHub, без стенда | хуки стадии commit, `pytest --collect-only`, selftests |
-| `api-tests.yml` | pull request, push в `main`, вручную (Actions → api-tests → Run workflow) | GitHub, свой стенд на раннере | тесты на 3.0.0 и 3.1.0-rc, JUnit XML, сводка, отчёт Allure |
+| `api-tests.yml` | pull request, push в `main`, вручную (Actions → api-tests → Run workflow) | GitHub, свой стенд на раннере | тесты на 3.0.0 и 3.1.0-rc, JUnit XML, сводка, отчёт Allure; на `main` — публикация отчёта на GitHub Pages |
 | Jenkins | push в ветку job (вебхук через ngrok), вручную | локальный Jenkins, свой стенд в Docker хоста | selftests, тесты на 3.0.0 и 3.1.0-rc, JUnit, отчёт Allure ([jenkins-setup.md](jenkins-setup.md)) |
 
 - В PR ветка проверяется только событием `pull_request`: push в ветку не запускает workflow второй раз. Новый push в тот же PR отменяет его прошлый прогон; прогоны `main` не отменяются.
@@ -174,7 +174,7 @@ sh ci/run.sh stable; sh ci/run.sh rc; sh ci/run.sh report; sh ci/run.sh down
 - Результат job: зелёный — код `0`; красный — любой другой код. Причина в аннотации: «Упавшие тесты» (код `1`) или «Сбой инфраструктуры» (код `2`: нет или просрочен `GHCR_READ_TOKEN`, образ не скачан, стенд не поднялся, нет отчёта).
 - Сводка (вкладка прогона → Summary): passed / failed / xfailed и список упавших тестов. Нет отчёта — так и написано, без «0 упавших».
 - JUnit XML — артефакт `junit-stable` / `junit-rc`, хранится 7 дней, загружается и при упавших тестах.
-- Отчёт Allure — артефакт `allure-report`, 7 дней, ссылка в сводке; собирается и при упавших тестах. Подробно — [github-actions.md](github-actions.md).
+- Отчёт Allure — артефакт `allure-report`, 7 дней, ссылка в сводке; собирается и при упавших тестах. На `main` отчёт ещё и публикуется на GitHub Pages, если есть полные результаты обеих сборок и в них нет секретов. Подробно — [github-actions.md](github-actions.md#живой-отчёт-на-github-pages).
 - Новая версия стенда: загрузить образ в `ghcr.io` и обновить digest в `api-tests.yml` — [github-actions.md](github-actions.md).
 
 ## Разработка
