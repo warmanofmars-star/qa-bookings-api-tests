@@ -191,3 +191,63 @@
     Expected status 400\.\nPOST \S+/api/auth/login -> 401\nBody: \{\s*"error":\s*\{\s*"code":\s*"INVALID_CREDENTIALS"\s*,
   tests:
     - tests/test_auth_registration.py::test_invalid_login_request_is_rejected[bad-email-format]
+
+- issue: 34
+  title: concurrent POST, PATCH and PUT book one slot twice (BR-04)
+  url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/34
+  builds: ["3.0.0", "3.1.0-rc"]
+  # Оба одновременных запроса успешны (201 и 201 или 200 и 200), и в слоте две активные
+  # брони. Другой код любого ответа, другое число броней, ошибка замера («Concurrency is
+  # not measured») и исключение потока не совпадут. Тела ответов — корректные Booking:
+  # contract нет. То же у #35 и #36.
+  match: |-
+    \ARound \d+ of \d+ \(attempt \d+\): concurrent requests broke the rule\.\n  Answers: expected one (20[01]) and one 409 BOOKING_OVERLAP, got \1 and \1\n  On the server: expected 1 active booking\(s\) in the slot, found 2 active booking\(s\) in the slot \(
+  tests:
+    - tests/test_concurrency.py::test_concurrent_creates_of_one_slot
+    - tests/test_concurrency.py::test_concurrent_patches_of_dates_to_one_slot
+    - tests/test_concurrency.py::test_concurrent_puts_to_one_slot
+
+- issue: 35
+  title: concurrent registrations with one e-mail create two users
+  url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/35
+  builds: ["3.0.0", "3.1.0-rc"]
+  # Оба ответа 201, и в базе два пользователя с этим e-mail.
+  match: |-
+    \ARound \d+ of \d+ \(attempt \d+\): concurrent requests broke the rule\.\n  Answers: expected one 201 and one 409 EMAIL_ALREADY_REGISTERED, got 201 and 201\n  On the server: expected 1 user\(s\) with this e-mail, found 2 user\(s\) with this e-mail \(
+  tests:
+    - tests/test_concurrency.py::test_concurrent_registrations_with_one_email
+
+- issue: 36
+  title: two concurrent confirmations of one booking both return 200 (BR-06)
+  url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/36
+  builds: ["3.0.0", "3.1.0-rc"]
+  # Оба ответа 200, статус на сервере — confirmed. Другой статус — другой дефект.
+  match: |-
+    \ARound \d+ of \d+ \(attempt \d+\): concurrent requests broke the rule\.\n  Answers: expected one 200 and one 409 INVALID_STATUS_TRANSITION, got 200 and 200\n  On the server: expected status confirmed, found status confirmed \(
+  tests:
+    - tests/test_concurrency.py::test_concurrent_confirmations_of_one_booking
+
+- issue: 37
+  title: PATCH saves roomNumber and guests in MongoDB as strings (BR-04, §6)
+  url: https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/37
+  builds: ["3.1.0-rc"]
+  # PATCH сохраняет числа строками; у каждого следствия свой шаблон.
+  # 1) После PATCH roomNumber в документе неверно ровно одно поле: roomNumber — то же
+  #    число, но строкой. 2) После PATCH guests — так же с guests.
+  # 3) Перенесённую бронь не видит проверка пересечений: второй POST на её номер → 201.
+  # 4) Её не находит фильтр roomNumber: список пуст, хотя без фильтра бронь есть.
+  # Тела ответов API корректны (оба поля — числа): contract нет.
+  match:
+    - |-
+      \AMongoDB document [0-9a-f]{24} after PATCH roomNumber has 1 wrong field\(s\):\n  roomNumber: expected (\d+) \(int\), got '\1' \(str\)\Z
+    - |-
+      \AMongoDB document [0-9a-f]{24} after PATCH guests has 1 wrong field\(s\):\n  guests: expected (\d+) \(int\), got '\1' \(str\)\Z
+    - |-
+      \AExpected status 409\.\nPOST \S+/api/bookings -> 201\n
+    - |-
+      \ABooking [0-9a-f]{24} moved to room (\d+) by PATCH: filter roomNumber=\1 found 0 booking\(s\) \[\](?:\nassert |\Z)
+  tests:
+    - tests/test_bookings_db.py::test_patched_field_is_saved_in_db[roomNumber]
+    - tests/test_bookings_db.py::test_patched_field_is_saved_in_db[guests]
+    - tests/test_booking_overlap.py::test_moved_booking_blocks_its_new_room
+    - tests/test_search.py::test_room_number_filter_finds_moved_booking

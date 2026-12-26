@@ -21,7 +21,8 @@ The tests are black-box: expected results come from the requirements and the Ope
 | Statistics | counters and revenue before and after create, status change and delete |
 | Reports | asynchronous CSV report: order, wait, download, check rows and columns |
 | Service | health, readiness, build info, published API specification |
-| Database | a created booking is saved in MongoDB, a deleted one is removed |
+| Database | a created booking is saved in MongoDB, a changed one keeps correct values and types, a deleted one is removed |
+| Concurrent requests | two requests at once for one slot, one status change or one e-mail: only one succeeds |
 
 The full map of rules and tests is in [docs/COVERAGE.md](docs/COVERAGE.md).
 
@@ -31,7 +32,8 @@ The full map of rules and tests is in [docs/COVERAGE.md](docs/COVERAGE.md).
 - **Registry of known defects.** A test becomes `xfail` only if it fails for the recorded reason. If it fails differently or starts to pass, the run is red: [tests/known_defects.yaml](tests/known_defects.yaml), [tests/known_defects.py](tests/known_defects.py).
 - **Two builds, one test suite.** The same tests run on the stable build 3.0.0 and the release candidate 3.1.0-rc: [compose.tests.yaml](compose.tests.yaml).
 - **Pairwise testing for search.** 36 rows cover every pair of values of 8 factors (user, filters, sort, page). A small model calculates the expected page: [data/search_pairwise.csv](data/search_pairwise.csv), [utils/search_model.py](utils/search_model.py).
-- **Checks in MongoDB.** After `DELETE` a test looks for the document in the database. This check catches defect #6: [tests/test_bookings_db.py](tests/test_bookings_db.py).
+- **Checks in MongoDB.** After `DELETE` a test looks for the document in the database. This check catches defect #6. After `PATCH` and `PUT` it compares values and types, and this catches #37: [tests/test_bookings_db.py](tests/test_bookings_db.py).
+- **Concurrent requests.** Two requests start together from separate threads. A round counts only if the last request left before the first answer came, so a slow start is not taken for a correct server. These tests found #34, #35 and #36 on both builds: [tests/test_concurrency.py](tests/test_concurrency.py), [utils/concurrency.py](utils/concurrency.py).
 - **Tests for the test code.** `selftests` check the contract check, the registry, the search model and more. They need no server: [selftests/](selftests/).
 - **Secrets are masked in Allure results.** Tokens and passwords are replaced before the files are written. A separate script scans the results before CI publishes a report: [utils/masking.py](utils/masking.py), [scripts/scan_report_secrets.py](scripts/scan_report_secrets.py).
 
@@ -48,17 +50,21 @@ The full map of rules and tests is in [docs/COVERAGE.md](docs/COVERAGE.md).
 | [#13](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/13) | Items of `GET /api/bookings` have no `createdAt` | 3.1.0-rc | contract |
 | [#20](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/20) | `GET /api/statistics` counts deleted bookings | 3.1.0-rc | BR-09 (physical delete), BR-10 (statistics) |
 | [#26](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/26) | Login with a malformed e-mail returns `401` instead of `400` | 3.0.0, 3.1.0-rc | §8 (authorization), BR-11, contract |
+| [#34](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/34) | Two concurrent `POST`, `PATCH` or `PUT` requests book the same room for the same dates | 3.0.0, 3.1.0-rc | BR-04 (no overlap) |
+| [#35](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/35) | Two concurrent registrations with one e-mail create two users | 3.0.0, 3.1.0-rc | §8 (authorization), contract |
+| [#36](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/36) | Two concurrent requests to confirm one booking both return `200` | 3.0.0, 3.1.0-rc | BR-06 (status transitions) |
+| [#37](https://github.com/warmanofmars-star/qa-bookings-api-tests/issues/37) | `PATCH` saves `roomNumber` and `guests` in MongoDB as strings, so the overlap check and the room filter miss a moved booking | 3.1.0-rc | BR-04 (no overlap), §6 (search) |
 
 ## Current results
 
-Results on 24 December 2026, from [docs/COVERAGE.md](docs/COVERAGE.md):
+Results on 26 December 2026, from [docs/COVERAGE.md](docs/COVERAGE.md):
 
 | Build | Tests | Passed | xfailed | Failed |
 |---|---|---|---|---|
-| 3.0.0 | 506 | 505 | 1 | 0 |
-| 3.1.0-rc | 506 | 436 | 70 | 0 |
+| 3.0.0 | 521 | 515 | 6 | 0 |
+| 3.1.0-rc | 521 | 442 | 79 | 0 |
 
-Here `xfailed` means "a known defect is still there". It does not mean a flaky test. One defect can affect many tests: #2 alone explains 47 of the 70.
+Here `xfailed` means "a known defect is still there". It does not mean a flaky test. One defect can affect many tests: #2 alone explains 47 of the 79.
 
 ## Tech stack
 
@@ -121,8 +127,6 @@ Docker, the second build and Allure are described in [docs/development.md](docs/
 - An expired token is not tested. It needs the signing secret or a stand with a short token lifetime.
 - `/ready` with the database down is not tested.
 - `POST /api/testing/reset` is not tested, because it deletes all data.
-- In MongoDB the tests check create and delete, but not update.
-- Parallel creation of two bookings for the same dates is not tested.
 - Some rules in the specification are unclear. They are listed as [open questions](docs/COVERAGE.md#5-open-questions-to-the-specification).
 
 ## How the project is developed
@@ -138,4 +142,4 @@ The API contract, `contracts/openapi.yaml`, was written by the course instructor
 - [Jenkins setup](docs/jenkins-setup.md) (in Russian)
 - [GitHub Actions: images and reports](docs/github-actions.md) (in Russian)
 
-<!-- translations: README.md=ce01ad008eca README.ru.md=8d9e0b28810f -->
+<!-- translations: README.md=cefc14985455 README.ru.md=8480bfad046c -->
