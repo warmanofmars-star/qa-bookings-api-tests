@@ -1,5 +1,7 @@
 # QA Bookings API Tests
 
+English | [Русский](README.ru.md)
+
 [![lint](https://github.com/warmanofmars-star/qa-bookings-api-tests/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/warmanofmars-star/qa-bookings-api-tests/actions/workflows/lint.yml)
 [![api-tests](https://github.com/warmanofmars-star/qa-bookings-api-tests/actions/workflows/api-tests.yml/badge.svg?branch=main)](https://github.com/warmanofmars-star/qa-bookings-api-tests/actions/workflows/api-tests.yml)
 
@@ -85,7 +87,7 @@ The pre-push hook runs all API tests on the local 3.0.0 build. GitHub Actions ru
 | `data/` | test data, room table, pairwise table |
 | `db/` | access to MongoDB |
 | `docs/` | documentation |
-| `scripts/` | pre-push hook and secret scanner |
+| `scripts/` | pre-push hook, secret scanner and translation check |
 | `selftests/` | tests for the test code |
 | `tests/` | API tests, pytest plugins, registry of known defects |
 | `utils/` | contract check, masking, models and helpers |
@@ -135,3 +137,5 @@ The API contract, `contracts/openapi.yaml`, was written by the course instructor
 - [Development guide](docs/development.md) (in Russian)
 - [Jenkins setup](docs/jenkins-setup.md) (in Russian)
 - [GitHub Actions: images and reports](docs/github-actions.md) (in Russian)
+
+<!-- translations: README.md=ce01ad008eca README.ru.md=8d9e0b28810f -->
