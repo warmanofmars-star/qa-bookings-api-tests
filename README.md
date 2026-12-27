@@ -9,7 +9,7 @@ English | [Русский](README.ru.md)
 
 Automated API tests for QA Bookings, a hotel booking system with 50 rooms.
 QA Bookings is a training application, not a real product. I started this project on a QA automation course and then continued it on my own.
-The tests are black-box: expected results come from the requirements and the OpenAPI contract, not from the server code.
+The tests are black-box: expected results come from the requirements and the OpenAPI contract, not from the server code. The requirements document, `REQUIREMENTS.md`, is course material, so it is deliberately not in this repository.
 
 ## What is tested
 
@@ -82,6 +82,8 @@ flowchart LR
     D --> E[Allure report on GitHub Pages]
     C --> F[local Jenkins]
     F --> G[Allure report in Jenkins]
+    D --> H[Telegram]
+    F --> H
 ```
 
 The pre-push hook runs all API tests on the local 3.0.0 build. GitHub Actions runs linters, selftests and the API tests on both builds for each pull request. After a merge, the tests run again on `main`, and GitHub Actions publishes the Allure report on GitHub Pages, also when tests fail. A webhook starts the same tests in a local Jenkins, which keeps its own Allure report on that machine. Each GitHub Actions run, pull requests included, also saves the report as an artifact. Both CI systems send the results to Telegram; for a pull request, a message comes only when something fails.
@@ -144,7 +146,7 @@ The API contract, `contracts/openapi.yaml`, was written by the course instructor
 - [Coverage map, open questions and defects](docs/COVERAGE.md)
 - [Development guide](docs/development.md) (in Russian)
 - [Jenkins setup](docs/jenkins-setup.md) (in Russian)
-- [GitHub Actions: images and reports](docs/github-actions.md) (in Russian)
+- [GitHub Actions: images, reports and notifications](docs/github-actions.md) (in Russian)
 
 ## License
 
@@ -153,4 +155,4 @@ The code in this repository is licensed under the [Apache License 2.0](LICENSE).
 - `contracts/openapi.yaml` was written by the course instructor and is not covered by this license.
 - The Docker images of the application are not published.
 
-<!-- translations: README.md=4deb8ac0be85 README.ru.md=ecdd760b1d4a -->
+<!-- translations: README.md=d7faa28296c2 README.ru.md=3086e8f2e439 -->

@@ -79,7 +79,11 @@ def render(reports, env):
     if publish == "failure":
         problems.append("сбой публикации живого отчёта")
 
-    head = f"❌ API-тесты: {'; '.join(problems)}" if problems else "✅ API-тесты: новых падений нет"
+    head = (
+        f"❌ QA Bookings API: {'; '.join(problems)}"
+        if problems
+        else "✅ QA Bookings API: новых падений нет"
+    )
     run_url = "{GITHUB_SERVER_URL}/{GITHUB_REPOSITORY}/actions/runs/{GITHUB_RUN_ID}".format(**env)
     out = [head, source_line(env), "", *lines, "", f"Прогон: {run_url}"]
     if publish == "cancelled":
