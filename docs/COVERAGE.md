@@ -2,9 +2,73 @@
 
 Living map of what the automated suite checks against the requirements and what is still missing.
 Sources of truth: `REQUIREMENTS.md` (BR-01 … BR-11) and `contracts/openapi.yaml` (17 paths, 21 operations).
+`REQUIREMENTS.md` is course material, so it is deliberately not in this repository.
 The tests are black-box: expected behaviour comes from these two documents only, never from the server code.
 
-**Baseline (26.12.2026):** 521 tests (105 + 21 BR-05 in `test_booking_price.py` + 13 BR-10 / BR-09 in `test_statistics.py` + 1 BR-09 in `test_bookings_db.py` + 52 field rules of POST in `test_booking_fields.py` + 24 field rules of PUT / PATCH in `test_booking_update_fields.py` + 95 §6 search in `test_search.py` + 32 §7 reports in `test_reports.py` + 115 rooms and §9: 48 in `test_rooms.py`, 51 in `test_rooms_availability.py`, 12 smoke in `test_service.py`, 4 in `test_api_docs.py` + 49 §8 auth: 32 in `test_auth_registration.py`, 17 in `test_auth_tokens.py` + 8 saved changes in `test_bookings_db.py` + 1 BR-04 after a move in `test_booking_overlap.py` + 5 concurrent requests in `test_concurrency.py`); the contract check reports every schema violation of a response and validates `format: date-time`. 3.0.0 stable → 515 passed / 6 xfailed with the registry (on both builds a race of #34 – #36 may not show up in a run: then one more passed, "not reproduced", and one fewer xfailed), 515 passed / 6 failed with `--no-known-defects`: #34 — 3, #35 — 1, #36 — 1 (concurrent requests, the same on 3.1.0-rc) and #26 — 1, the first known defect of the stable build (`test_invalid_login_request_is_rejected[bad-email-format]`: login with an e-mail of a wrong format → `401 INVALID_CREDENTIALS` instead of `400 VALIDATION_ERROR` `email`; the same on 3.1.0-rc). 3.1.0-rc → 442 passed / 79 xfailed / 0 failed with the registry, 442 passed / 79 failed with `--no-known-defects`: #26 — 1, #34 — 3, #35 — 1, #36 — 1 (as on 3.0.0); #37 — 4 (`test_patched_field_is_saved_in_db` [roomNumber, guests], `test_moved_booking_blocks_its_new_room`, `test_room_number_filter_finds_moved_booking`); #1 — 4 (`test_booking_by_id_matches_schema`, `test_get_booking_by_id`, `GET-booking/owner`, `GET-booking/admin`; the last two fail on the contract only); #2 — 47 (5 old + 42 of `test_booking_fields.py`: every rejected POST; each 400 body gives two schema errors: `'error' is a required property` and `'message' was unexpected`; PUT / PATCH 400 bodies on 3.1.0-rc are valid `ErrorResponse`, all 24 tests of `test_booking_update_fields.py` pass); #3 — 1 (the created 0-night booking also violates `Booking.nights` minimum 1); #10 — 6 (no contract violations); #12 BR-08 read leak — 2 (mark reads anna's booking → `200`; #1 in their "Contract violations" section is a consequence of the leak, not a separate cause); #13 contract defect — 5 (`GET /api/bookings` items have no `createdAt`, reported once per response as `items/*` with the number of items; the ownership checks of these tests pass, so there is no leak through the list or the `name` filter). No contract violation on 3.1.0-rc is left unexplained by the registry. #6 — 1 (`test_deleted_booking_is_removed_from_db`: the document stays in MongoDB with `deleted: True`); #20 — 3 (`test_deleted_booking_is_not_counted`, `test_statistics_total_matches_booking_list_after_delete` [user, admin]: the deleted booking is still counted; the tests create and delete their own booking, so they fail the same way alone and on a clean stand). Apart from #36 and #37 all BR-05, BR-06, BR-07 tests pass on 3.1.0-rc; apart from the error format (#2) 3.1.0-rc validates fields the same way as 3.0.0: no new defect. All 95 search tests (§6) pass on 3.0.0; on 3.1.0-rc only the filter by `roomNumber` after a PATCH fails (#37), the other filters, sorting, pagination and the 400 errors of `GET /api/bookings` behave as specified. All 32 report tests (§7) pass on both builds: lifecycle, CSV content, BR-08, BR-09 (a soft-deleted booking of 3.1.0-rc is not in its reports), errors; no new defect. All §8 auth tests except the login one of #26 and the concurrent registration of #35 pass on both builds: registration, duplicate e-mail, field rules, role escalation, credentials, forged tokens; no defect of 3.1.0-rc of its own. All 115 rooms and service tests (§3, §9, availability, the stand's specification) pass on both builds: no new defect; the stand serves the same `paths` and `components` as `contracts/openapi.yaml` on 3.0.0 and 3.1.0-rc. `pytest -m smoke` — 12 tests, under a second. Waiting for 7 reports (~3 s each, polled every 0.5 s) adds ~22 s to a run. The mechanism itself (contract check, deferred check, registry) is covered by `selftests/` — 403 tests, no stand needed (106 for the Allure report: 25 for statuses, grouping, ids and request steps, 81 for secret masking and its scanner, 59 for the mechanism — 15 of them for an entry of two builds active on 3.0.0 and for the `match` of #26, 12 for intermittent entries, 25 for the guard of the user cleanup and the 201 registry, 9 for JWT tampering, 24 for the search model, 49 for the pairwise table, 16 for report waiting and CSV checks, 15 for the specification diff and the §3 room filter, 1 for the same ruff version in the hook and the lock file, 36 for the check that the two README versions match, 63 for concurrent requests: sending, counted rounds and their number, the `match` of #34 – #37).
+## Baseline
+
+Results on 26 December 2026. `xfailed` means that a known defect is still there: the test failed for the reason recorded in the registry ([section 7](#7-known-defects-found-by-the-suite)). The numbers can change slightly from run to run: #34 – #36 are race conditions, and when one of them does not show up, its test counts as passed ("not reproduced"), so there is one more passed and one fewer xfailed.
+
+| Build | Tests | Passed | xfailed | Failed |
+|---|---|---|---|---|
+| 3.0.0 | 521 | 515 | 6 | 0 |
+| 3.1.0-rc | 521 | 442 | 79 | 0 |
+
+With `--no-known-defects` the xfailed tests are reported as failed: 6 on 3.0.0 and 79 on 3.1.0-rc. The registry explains every contract violation on 3.1.0-rc.
+
+**Tests that fail because of each defect.** What each defect is and how it is recognised: [section 7](#7-known-defects-found-by-the-suite).
+
+| Issue | 3.0.0 | 3.1.0-rc | Tests |
+|---|---|---|---|
+| #1 | — | 4 | `test_get_booking_by_id`; on the contract only: `test_booking_by_id_matches_schema`, `test_get_booking` [owner, admin] |
+| #2 | — | 47 | 42 in `test_booking_fields.py` (every rejected POST), 4 in `test_booking_validation.py`, `test_validation_error_contract` |
+| #3 | — | 1 | `test_booking_length_boundaries[0-400]` |
+| #6 | — | 1 | `test_deleted_booking_is_removed_from_db` |
+| #10 | — | 6 | `test_overlapping_booking_is_rejected` ×4, `test_moving_booking_into_overlap_is_rejected` ×2 |
+| #12 | — | 2 | `test_get_booking` [other], `test_foreign_booking_looks_like_missing_one` |
+| #13 | — | 5 | `test_list_bookings` ×3, `test_user_list_contains_only_own_bookings`, `test_name_filter_respects_owner` |
+| #20 | — | 3 | `test_deleted_booking_is_not_counted`, `test_statistics_total_matches_booking_list_after_delete` ×2; they delete their own booking, so they fail the same way alone and on a clean stand |
+| #26 | 1 | 1 | `test_invalid_login_request_is_rejected[bad-email-format]` |
+| #34 | 3 | 3 | `test_concurrent_creates_of_one_slot`, `test_concurrent_patches_of_dates_to_one_slot`, `test_concurrent_puts_to_one_slot` |
+| #35 | 1 | 1 | `test_concurrent_registrations_with_one_email` |
+| #36 | 1 | 1 | `test_concurrent_confirmations_of_one_booking` |
+| #37 | — | 4 | `test_patched_field_is_saved_in_db` [roomNumber, guests], `test_moved_booking_blocks_its_new_room`, `test_room_number_filter_finds_moved_booking` |
+| **Total** | **6** | **79** | |
+
+**Tests by area**
+
+| Area | Tests | Files (`tests/`) | Notes |
+|---|---|---|---|
+| Create and read a booking, contract | 6 | `test_bookings.py` 3, `test_booking_schema.py` 2, `test_contract.py` 1 | |
+| Field rules (BR-01 – BR-03, §4) | 83 | `test_booking_fields.py` 52 (POST), `test_booking_update_fields.py` 24 (PUT / PATCH), `test_booking_validation.py` 7 | apart from #2 and #3, 3.1.0-rc validates fields the same way as 3.0.0 |
+| Overlapping dates (BR-04) | 25 | `test_booking_overlap.py` | |
+| Price (BR-05) | 21 | `test_booking_price.py` | all pass on both builds |
+| Statuses, cancelled bookings (BR-06, BR-07) | 15 | `test_booking_status.py` 11, `test_booking_cancelled.py` 4 | all pass on both builds |
+| Access rights (BR-08, BR-09) | 48 | `test_access_matrix.py` 45, `test_data_access.py` 3 | |
+| Statistics (BR-09, BR-10) | 13 | `test_statistics.py` | |
+| Search (§6) | 95 | `test_search.py` | on 3.1.0-rc only the `roomNumber` filter after a PATCH fails (#37) |
+| Reports (§7) | 32 | `test_reports.py` | all pass on both builds; waiting for 7 reports (~3 s each) adds ~22 s to a run |
+| Rooms and availability (§3) | 99 | `test_rooms.py` 48, `test_rooms_availability.py` 51 | all pass on both builds |
+| Service and specification (§9) | 16 | `test_service.py` 12, `test_api_docs.py` 4 | all pass on both builds; `pytest -m smoke` runs the 12 tests of `test_service.py` in under a second |
+| Auth (§8) | 53 | `test_auth.py` 4, `test_auth_registration.py` 32, `test_auth_tokens.py` 17 | only the #26 test fails, on both builds |
+| Data in MongoDB | 10 | `test_bookings_db.py` | |
+| Concurrent requests | 5 | `test_concurrency.py` | |
+| **Total** | **521** | | |
+
+**Selftests:** 403 more tests in `selftests/` check the test code itself and need no stand.
+
+| Area | Tests |
+|---|---|
+| Allure report | 106: statuses, grouping, ids and request steps 25, secret masking and its scanner 81 |
+| Contract check, deferred check, registry of known defects | 59, of them 15 for the entry of two builds and the `match` of #26, 12 for intermittent entries |
+| Concurrent requests: sending, counted rounds, the `match` of #34 – #37 | 63 |
+| Search | 73: model 24, pairwise table 49 |
+| README versions match | 36 |
+| User cleanup: the guard and the registry of 201 answers | 25 |
+| Report waiting and CSV checks | 16 |
+| Specification diff and the §3 room filter | 15 |
+| JWT tampering | 9 |
+| Same ruff version in the hook and the lock file | 1 |
 
 **Legend:** ✅ covered · ⚠️ partially covered · ❌ not covered · **P1/P2/P3**: priority (risk × importance)
 
