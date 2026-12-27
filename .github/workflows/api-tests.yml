@@ -1,6 +1,7 @@
 # API-тесты на своём чистом стенде (compose.ci.yaml), как в Jenkins: вся логика —
 # в ci/run.sh. Две независимые job: 3.0.0 (gate) и 3.1.0-rc. Selftests — в lint.yml.
 # После них — общий отчёт Allure: артефакт прогона, а на main ещё и живой сайт на GitHub Pages.
+# В конце — уведомление в Telegram (ci/notify_telegram.sh, общий с Jenkins).
 # Образы стенда — приватный пакет ghcr.io. Вход — отдельным токеном из секрета GHCR_READ_TOKEN:
 # самому репозиторию доступ к пакету не выдан, иначе его могли бы получить и форки.
 # PR из форка секретов не получает, поэтому обе job для него пропускаются.
@@ -334,6 +335,9 @@ jobs:
       && needs.allure-report.outputs.pages == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Пусто, если публикации не было: job зелёная и тогда, когда на сайте уже более новый отчёт.
+    outputs:
+      page_url: ${{ steps.deploy.outcome == 'success' && steps.deploy.outputs.page_url || '' }}
     permissions:
       pages: write
       id-token: write
@@ -423,3 +427,62 @@ jobs:
             echo
             echo "[$PAGE_URL]($PAGE_URL): открывается в браузере, вход в GitHub не нужен."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Уведомление в Telegram. main и ручной запуск — всегда; PR — только если есть упавшая job
+  # (cancelled у job в неотменённом прогоне — это таймаут). Отменённый прогон, PR из форка
+  # и PR Dependabot — без уведомления. !cancelled() нужен и для того, чтобы упавшая
+  # или пропущенная предыдущая job не отменила эту.
+  notify:
+    name: Telegram notification
+    needs: [api-tests, allure-report, publish-report]
+    if: >-
+      ${{ !cancelled()
+      && (github.event_name != 'pull_request'
+      || (github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login != 'dependabot[bot]'
+      && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')))) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Сбой самой job виден, но прогон из-за него не краснеет.
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Нет артефактов — не сбой: в сообщении будет «результатов нет».
+      - name: JUnit обеих сборок
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: junit-*
+          path: reports
+          merge-multiple: true
+
+      # Имя ветки скрипт берёт из GITHUB_REF_NAME / GITHUB_HEAD_REF: чужой текст
+      # попадает в скрипты только через окружение, не подстановкой в run.
+      - name: Текст сообщения
+        env:
+          API_RESULT: ${{ needs.api-tests.result }}
+          ALLURE_RESULT: ${{ needs.allure-report.result }}
+          PUBLISH_RESULT: ${{ needs.publish-report.result }}
+          STABLE_CODE: ${{ needs.api-tests.outputs.tests_stable }}
+          RC_CODE: ${{ needs.api-tests.outputs.tests_rc }}
+          PAGE_URL: ${{ needs.publish-report.outputs.page_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          python3 ci/telegram_text.py reports > "$RUNNER_TEMP/telegram.txt"
+          cat "$RUNNER_TEMP/telegram.txt"
+
+      # Секреты — только в env этого шага.
+      - name: Отправка (ci/notify_telegram.sh)
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TELEGRAM_TO }}
+        run: |
+          TG_TEXT=$(cat "$RUNNER_TEMP/telegram.txt")
+          export TG_TEXT
+          sh ci/notify_telegram.sh

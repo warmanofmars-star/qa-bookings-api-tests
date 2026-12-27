@@ -1,6 +1,7 @@
 // Пайплайн API-тестов: на каждую сборку свой чистый стенд (compose.ci.yaml),
-// тесты на 3.0.0 и 3.1.0-rc, JUnit-отчёты, отчёт Allure, уборка. Вся логика — в ci/run.sh,
-// здесь только стадии и статусы. Настройка job: docs/jenkins-setup.md.
+// тесты на 3.0.0 и 3.1.0-rc, JUnit-отчёты, отчёт Allure, уборка, уведомление в Telegram.
+// Вся логика — в ci/run.sh и ci/notify_telegram.sh, здесь только стадии и статусы.
+// Настройка job: docs/jenkins-setup.md.
 //
 // Статусы: selftests или stable упали → FAILURE; код 2 (сбой инфраструктуры)
 // в любой стадии → FAILURE; в rc есть упавшие тесты → UNSTABLE; отчёт Allure
@@ -37,14 +38,30 @@ def runStep(String command, String what) {
     }
 }
 
+// Числа из результата шага junit для уведомления. Сбой чтения (например, запрет
+// песочницы) — только предупреждение: на стадию и статус сборки он не влияет.
+def junitNumbers(summary) {
+    try {
+        // Плагин JUnit не отличает xfailed от skipped.
+        return "passed ${summary.passCount}, skipped (в т. ч. xfailed) ${summary.skipCount}, failed ${summary.failCount}"
+    } catch (Throwable e) {
+        echo "ВНИМАНИЕ: числа JUnit для уведомления не получены: ${e}"
+        return 'числа не получены (см. лог сборки)'
+    }
+}
+
 // Стадия с тестами. Отчёт публикуется, если он есть; статус решает пайплайн,
 // а не плагин JUnit. Сбой не останавливает следующие стадии.
 def runSuite(String command, String what, boolean failuresUnstable) {
     int code = sh(script: "sh ci/run.sh ${command}", returnStatus: true)
     String report = "reports/junit-${command}.xml"
+    String result = 'результатов нет'
     if (fileExists(report)) {
-        junit testResults: report, skipMarkingBuildUnstable: true
+        def summary = junit(testResults: report, skipMarkingBuildUnstable: true)
+        result = junitNumbers(summary)
     }
+    // Строки для уведомления в Telegram.
+    env.CI_RESULTS = (env.CI_RESULTS ? "${env.CI_RESULTS}\n" : '') + "${what}: ${result}"
     if (code == 0) {
         return
     }
@@ -88,6 +105,42 @@ def publishAllure() {
         // Throwable: без плагина шаг allure даёт NoSuchMethodError, а это не Exception.
         echo "Сбой публикации Allure: ${e}"
         failStage('Allure: отчёт не опубликован, сбой плагина или инструмента (см. лог)')
+    }
+}
+
+// Уведомление в Telegram при любом результате, кроме ABORTED (таймаут сборки — тоже ABORTED).
+// Любой сбой — только предупреждение в лог: статус сборки не меняется.
+def notifyTelegram() {
+    String result = currentBuild.currentResult
+    if (result == 'ABORTED') {
+        echo 'Сборка прервана: уведомление в Telegram не отправляется'
+        return
+    }
+    try {
+        String icon = [SUCCESS: '✅', UNSTABLE: '⚠️'][result] ?: '❌'
+        String text = "${icon} Jenkins ${env.JOB_NAME} #${env.BUILD_NUMBER}: ${result}\n"
+        if (env.CI_REASONS) {
+            text += "Причины: ${env.CI_REASONS}\n"
+        }
+        text += "\n${env.CI_RESULTS ?: 'Результатов нет: тесты не запускались'}\n"
+        text += "\nСборка: ${env.BUILD_URL ?: 'адрес неизвестен, не задан Jenkins URL'}"
+        withEnv(["TG_TEXT=${text}"]) {
+            withCredentials([
+                string(credentialsId: 'TG_BOT_TOKEN', variable: 'TG_BOT_TOKEN'),
+                string(credentialsId: 'TG_CHAT_ID', variable: 'TG_CHAT_ID')
+            ]) {
+                // Токен скрипт берёт из окружения; в строках Groovy его нет.
+                int code = sh(script: 'sh ci/notify_telegram.sh', returnStatus: true)
+                if (code != 0) {
+                    echo "ВНИМАНИЕ: уведомление в Telegram не отправлено, код скрипта ${code}"
+                }
+            }
+        }
+    } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException e) {
+        throw e  // сборку остановили: это не сбой уведомления
+    } catch (Throwable e) {
+        // Нет credentials или плагина Credentials Binding (NoSuchMethodError — не Exception).
+        echo "ВНИМАНИЕ: уведомление в Telegram не отправлено: ${e}"
     }
 }
 
@@ -173,6 +226,8 @@ pipeline {
                     echo 'ВНИМАНИЕ: папки Allure в workspace не удалены'
                 }
             }
+            // После уборки: исход уведомления на неё не влияет.
+            script { notifyTelegram() }
         }
     }
 }

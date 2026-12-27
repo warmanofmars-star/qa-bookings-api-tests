@@ -84,7 +84,7 @@ flowchart LR
     F --> G[Allure report in Jenkins]
 ```
 
-The pre-push hook runs all API tests on the local 3.0.0 build. GitHub Actions runs linters, selftests and the API tests on both builds for each pull request. After a merge, the tests run again on `main`, and GitHub Actions publishes the Allure report on GitHub Pages, also when tests fail. A webhook starts the same tests in a local Jenkins, which keeps its own Allure report on that machine. Each GitHub Actions run, pull requests included, also saves the report as an artifact.
+The pre-push hook runs all API tests on the local 3.0.0 build. GitHub Actions runs linters, selftests and the API tests on both builds for each pull request. After a merge, the tests run again on `main`, and GitHub Actions publishes the Allure report on GitHub Pages, also when tests fail. A webhook starts the same tests in a local Jenkins, which keeps its own Allure report on that machine. Each GitHub Actions run, pull requests included, also saves the report as an artifact. Both CI systems send the results to Telegram; for a pull request, a message comes only when something fails.
 
 ## Project structure
 
@@ -153,4 +153,4 @@ The code in this repository is licensed under the [Apache License 2.0](LICENSE).
 - `contracts/openapi.yaml` was written by the course instructor and is not covered by this license.
 - The Docker images of the application are not published.
 
-<!-- translations: README.md=3c2fbd030430 README.ru.md=14781ddbaea8 -->
+<!-- translations: README.md=4deb8ac0be85 README.ru.md=ecdd760b1d4a -->
