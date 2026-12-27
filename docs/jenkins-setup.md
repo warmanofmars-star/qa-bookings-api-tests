@@ -71,6 +71,32 @@ Dev-домен постоянный: Payload URL настраивается од
 
 Отчёт хранится у последних **10** сборок (`artifactNumToKeepStr`), сами сборки с логом и JUnit — у последних 30. Jenkins наружу отчёт не публикует: его видят только пользователи этого Jenkins. Общедоступный [живой отчёт](https://warmanofmars-star.github.io/qa-bookings-api-tests/) публикует GitHub Actions: [github-actions.md](github-actions.md#живой-отчёт-на-github-pages).
 
+## Уведомления в Telegram
+
+В конце сборки, после уборки, `Jenkinsfile` отправляет сообщение через `ci/notify_telegram.sh` (тот же скрипт работает в [GitHub Actions](github-actions.md#уведомления-в-telegram); там же — как создать бота и узнать id чата).
+
+**Credentials:** Manage Jenkins → Credentials → System → Global credentials → Add Credentials, дважды, Kind: **Secret text**:
+
+| ID | Secret |
+|---|---|
+| `TG_BOT_TOKEN` | токен бота от @BotFather |
+| `TG_CHAT_ID` | id чата |
+
+Значения вводятся только в форму Jenkins: не в Jenkinsfile, не в git и не в чат.
+
+**Когда приходит:** при любом результате (`SUCCESS`, `UNSTABLE`, `FAILURE`), кроме `ABORTED`. Сборка, прерванная по таймауту 30 минут, — тоже `ABORTED`, сообщения о ней нет.
+
+**Что внутри:** результат, причины (те же, что в описании сборки), числа по Selftests, Stable и RC, ссылка на сборку. Плагин JUnit считает xfailed вместе со skipped. Ссылка — `BUILD_URL`: её адрес задаёт Manage Jenkins → System → Jenkins URL.
+
+**Если не пришло:** на статус сборки это не влияет, причина — в конце лога.
+
+| В логе | Что делать |
+|---|---|
+| `Сборка прервана: уведомление в Telegram не отправляется` | так и задумано: результат `ABORTED` |
+| `ВНИМАНИЕ: уведомление в Telegram не отправлено: … Could not find credentials entry …` | завести credentials с точными ID из таблицы, в Global, вид Secret text |
+| `ВНИМАНИЕ: … No such DSL method 'withCredentials'` | поставить плагин Credentials Binding |
+| `telegram: ПРЕДУПРЕЖДЕНИЕ: …` | таблица в [github-actions.md](github-actions.md#если-не-пришло); вместо `TELEGRAM_TOKEN` и `TELEGRAM_TO` — `TG_BOT_TOKEN` и `TG_CHAT_ID` |
+
 ## Стадии и статусы
 
 | Стадия | Команда | Если не прошла |
@@ -81,7 +107,7 @@ Dev-домен постоянный: Payload URL настраивается од
 | Stable 3.0.0 (gate) | `ci/run.sh stable` (с реестром известных дефектов: на 3.0.0 — #26 и #34–#36, xfailed не роняет gate) | FAILURE, RC выполняется |
 | RC 3.1.0-rc | `ci/run.sh rc` (с реестром известных дефектов) | код 1 → UNSTABLE, код 2 → FAILURE |
 | Allure report | `ci/run.sh report`, затем шаг `allure` | результатов нет → только сообщение; секреты, сбой проверки или плагина → FAILURE, отчёта нет |
-| post always | `ci/run.sh down`, удаление папок Allure из workspace | только предупреждение в логе |
+| post always | `ci/run.sh down`, удаление папок Allure из workspace, затем [уведомление в Telegram](#уведомления-в-telegram) | только предупреждение в логе |
 
 Коды `ci/run.sh selftests` / `stable` / `rc`:
 
